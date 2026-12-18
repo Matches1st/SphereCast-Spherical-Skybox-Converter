@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { MotionConfig, motion } from 'motion/react';
-import { Archive, Compass, Globe, Layers, Sparkles } from 'lucide-react';
+import { Compass, Globe, Layers, Sparkles } from 'lucide-react';
 import ImportWorkbench, { UploadedFaceSlot } from './ImportWorkbench';
 import ConversionControls from './ConversionControls';
 import Skybox3DViewport from './Skybox3DViewport';
@@ -458,7 +458,6 @@ export default function SkyboxStudio() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#F6F8FC] text-slate-800 flex flex-col">
-        {/* Top Bar Contract: Brand wordmark — 4 nav links — 1 primary action */}
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 shadow-2xs">
           <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
             <a
@@ -475,77 +474,6 @@ export default function SkyboxStudio() {
               />
               <span>SphereCast</span>
             </a>
-
-            <nav
-              aria-label="Primary studio sections"
-              className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
-            >
-              <a
-                href="#import"
-                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
-              >
-                Import Map
-              </a>
-              <a
-                href="#studio-preview"
-                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
-              >
-                3D &amp; 2D Studio
-              </a>
-              <a
-                href="#seam-diagnostics"
-                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
-              >
-                Seams
-              </a>
-              <a
-                href="#export"
-                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
-              >
-                Export
-              </a>
-            </nav>
-
-            <div className="flex items-center shrink-0">
-              {outputFaces && seamReport ? (
-                <button
-                  type="button"
-                  disabled={conversionMode === 'sphere' && hasPendingChanges}
-                  onClick={() => {
-                    if (conversionMode === 'sphere') {
-                      if (!hasPendingChanges && patchBoundaryReport) {
-                        void buildAndDownloadSphereZip(
-                          outputFaces,
-                          seamReport,
-                          patchBoundaryReport,
-                          sourceFilenames,
-                          effectiveSphereExportSettings
-                        );
-                      }
-                      return;
-                    }
-                    void buildAndDownloadSkyboxZip(
-                      outputFaces,
-                      seamReport,
-                      effectiveExportSettings
-                    );
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] disabled:opacity-45 shadow-xs transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Archive className="w-3.5 h-3.5" />
-                  Export ZIP
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void loadSample('sphere_reference')}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] shadow-xs transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Load Built-in Skybox
-                </button>
-              )}
-            </div>
           </div>
         </header>
 
