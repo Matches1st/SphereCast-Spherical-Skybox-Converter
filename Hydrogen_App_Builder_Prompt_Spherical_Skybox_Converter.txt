@@ -1,0 +1,218 @@
+# Build Brief: Spherical Skybox Converter
+
+**Target environment:** Google AI Studio App Builder, using **Gemini 4 Hydrogen**.
+
+Build the actual working web application described below. Do not return only a plan or a static mockup. Implement the conversion engine, interactive previews, validation, and downloads. Make sensible engineering decisions independently. You have full creative freedom over the visual design, layout, color palette, typography, page structure, animations, and micro-interactions. Do not treat this prompt as a UI design template; use your own strongest design instincts to make the product feel memorable, polished, and genuinely enjoyable.
+
+## Product vision
+
+Create a browser-based tool that converts existing six-face skyboxes into a coherent spherical directional environment and then re-renders that environment as six ordinary square PNGs for Roblox's standard `Sky` object. The user should be able to understand the difference between the cube representation and spherical representation visually, adjust the conversion, inspect seams, and export the result.
+
+The core value proposition is: **turn a six-image skybox into a more consistent spherical environment mapping, then export six standard cubemap PNGs with no Roblox scripts, meshes, plugins, or runtime setup.**
+
+The app itself may use WebGL / Three.js for previews, but the downloaded result must remain a regular six-PNG Roblox skybox.
+
+## Must-have input modes
+
+1. **Six individual face images:** accept FRONT, BACK, LEFT, RIGHT, UP, DOWN files via drag-and-drop or file picker. Let the user assign each file manually.
+2. **ZIP upload:** accept an archive containing six face images. Try to detect face roles from common names (`FRONT`, `Ft`, `SkyboxFt`, `BACK`, `Bk`, `LEFT`, `Lf`, etc.), show the detected mapping, and let the user correct it.
+3. **Cubemap cross image:** support common cross layouts, but preview the detected six tiles and allow manual face-position assignment. Never silently assume the wrong cross convention.
+4. **Equirectangular panorama:** accept a 2:1 panorama as a direct spherical master and project it to six faces.
+5. **Built-in demo:** include a demo/sample state that lets a visitor explore the app without uploading files.
+
+Support common PNG, JPG, and WebP inputs. Validate dimensions and file integrity. Warn about missing faces, non-square faces, inconsistent sizes, unusual aspect ratios, or files that could not be read. Preserve the user's originals and allow resetting the workspace.
+
+## Core math and conversion engine
+
+Implement a deterministic, testable image-processing module. Do not use an image-generation model to reinterpret or repaint the user's uploaded skybox. This is a geometric resampling problem.
+
+Treat the sky as a color function of viewing direction: `C(d)`, where `d = (x, y, z)` is a normalized direction vector. Support the Roblox face convention by default. Use a consistent right-handed coordinate frame with +Y up and +Z forward.
+
+For a square face of size N, use pixel-center coordinates:
+
+```text
+u = 2 * (i + 0.5) / N - 1
+v = 1 - 2 * (j + 0.5) / N
+```
+
+Use these unnormalized face rays (then normalize):
+
+```text
+FRONT / Ft: ( u,  v, +1)
+BACK  / Bk: (-u,  v, -1)
+LEFT  / Lf: (+1, v, -u)
+RIGHT / Rt: (-1, v,  u)
+UP    / Up: ( v, +1, u)
+DOWN  / Dn: (-v, -1, u)
+```
+
+For a normalized direction `(x, y, z)`, map to equirectangular longitude/latitude:
+
+```text
+lambda = atan2(x, z)             // longitude, -pi to +pi
+phi    = asin(clamp(y, -1, 1))   // latitude, -pi/2 to +pi/2
+px = (lambda / (2*pi) + 0.5) * W - 0.5
+py = (0.5 - phi / pi) * H - 0.5
+```
+
+When sampling the panorama, wrap X modulo W and clamp Y to the valid pixel range. Use bilinear sampling as a reliable baseline. Treat the left/right panorama borders as the same meridian. Handle the poles deliberately so they do not produce a pinwheel or sharp polar artifact.
+
+To reconstruct a panorama from six cubemap faces, map each panorama pixel back to a unit direction:
+
+```text
+lambda = 2*pi * ((p + 0.5) / W - 0.5)
+phi    = pi * (0.5 - (q + 0.5) / H)
+x = sin(lambda) * cos(phi)
+y = sin(phi)
+z = cos(lambda) * cos(phi)
+```
+
+Choose the input cubemap face with the largest absolute direction component, convert the ray into that face's local coordinates, and sample the matching image. At exact edges/corners use a deterministic tie rule or controlled seam blending. Keep source-face order, axis orientation, and rotations explicit and testable.
+
+Then render the six output images by generating a ray for every pixel of every target face using the face-ray table and sampling the shared panorama. Export six full square images. Every output pixel must receive a valid source sample. **Never create a circular mask, leave empty corners, or insert black filler just to suggest a dome.**
+
+### Optional advanced control: custom dome / angular warp
+
+Offer an advanced, optional “spherical feel” or “dome curvature” control only if you can implement it safely. It should remap source latitude as a function of output latitude while keeping the horizon and poles fixed, for example with a monotonic function `phi_source = g(phi_output; k)` that satisfies:
+
+- `g(0; k) = 0`
+- `g(+pi/2; k) = +pi/2`
+- `g(-pi/2; k) = -pi/2`
+- `k = 0` is the identity mapping
+
+Do not expose a warp slider until the chosen remapping is monotonic, continuous, reversible enough for predictable use, and tested for edge/pole behavior. It must not create holes, folded coordinates, or sudden distortions. Provide a neutral default and a one-click reset. Explain that this is an intentional artistic/angular remap, not recovered physical geometry.
+
+### Seam blending and diagnostics
+
+- Provide Off / Subtle / Medium / Custom seam blend settings.
+- Show where blending is applied and let users preview its effect.
+- Keep the blend band narrow by default so stars and cloud silhouettes are not smeared.
+- Analyze all 12 unique cube joins, including whether the edge pixel order is reversed for that join.
+- Report maximum and mean RGB channel difference, mismatch count, and a visual heatmap or enlarged edge strips.
+- Distinguish between exact numerical edge matching and actual in-engine visual appearance.
+
+## Preview experience - a major product feature
+
+Make the previews visually impressive, useful, and interactive. The user specifically wants both 3D and 2D views of the cube and spherical representations.
+
+### 3D cube preview
+
+- Show the six output PNGs on the inside of a cube.
+- Put the camera at the cube center so the user looks outward in every direction.
+- Allow mouse/touch dragging to look around, zoom/FOV adjustment for inspection, and quick view presets (front, back, left, right, up, down).
+- Add optional face labels, edge outlines, wireframe/guide mode, and a “show seams” toggle.
+
+### 3D sphere preview
+
+- Show the same environment mapped to an inward-facing sphere or an equivalent direction-based shader using the equirectangular master.
+- Place the viewer at the center and use the same camera orientation and field of view as the cube preview.
+- Allow orbit/look controls, zoom, and quick presets for horizon, zenith, and nadir.
+- Make the spherical and cube views comparable. Both must sample the same directional environment; do not simply place an unrelated 2D screenshot on a sphere UV layout.
+
+### Compare mode
+
+- Provide side-by-side, toggle, or synchronized split views for cube versus sphere.
+- Keep camera direction, zoom, and field of view synchronized when comparison is active.
+- Provide before/after comparison of the original source and converted result from the same view.
+- Include a fast “look straight up” mode; the zenith is especially important for detecting the square-ceiling problem.
+
+### 2D maps
+
+- **Sphere map:** show the full 2:1 equirectangular panorama with optional longitude/latitude grid, equator/horizon line, poles, and the longitude wrap seam. Optionally overlay the six 90-degree capture regions.
+- **Cube map:** show a labeled cubemap cross layout with the six square faces and their joining edges. Make the cross layout selectable if users prefer a different atlas arrangement.
+- Let users click a tile/region to isolate that face or jump the 3D preview to the corresponding direction.
+- Allow downloading both maps as preview images separately from the six actual output textures.
+
+## Controls and settings
+
+Provide a clear simple workflow first; advanced controls can live in an expandable panel.
+
+- Output face size: 512, 1024, 2048, and optionally 4096 if stable.
+- Face orientation: Roblox default and explicit advanced convention presets. Include rotate 90 degrees, horizontal flip, vertical flip, and face reassignment controls.
+- Projection mode: neutral spherical reprojection by default; optional custom angular warp if implemented and validated.
+- Seam blending width/intensity with a live preview.
+- Sampling quality: fast preview and high-quality export.
+- Filename prefix and clear target naming.
+- Preserve alpha or flatten to a user-selected background; never silently throw away alpha.
+- Undo/reset controls and an easy way to restore the original input mapping.
+
+## Exports and downloads
+
+The output must be simple to use in Roblox Studio.
+
+1. **Download all as ZIP** containing exactly six PNGs plus a small README and seam report. Avoid extra nested folder levels.
+2. **Individual PNG downloads are mandatory.** Each face preview needs its own Download PNG button so a user can download only FRONT, BACK, LEFT, RIGHT, UP, or DOWN without downloading a ZIP.
+3. Also offer optional downloads for the equirectangular sphere master, the cubemap cross preview, and the seam report.
+4. Use clear filenames such as `Skybox_FRONT.png`, `Skybox_BACK.png`, `Skybox_LEFT.png`, `Skybox_RIGHT.png`, `Skybox_UP.png`, and `Skybox_DOWN.png`.
+5. Include a copyable Roblox property map:
+
+```text
+SkyboxFt = Skybox_FRONT.png
+SkyboxBk = Skybox_BACK.png
+SkyboxLf = Skybox_LEFT.png
+SkyboxRt = Skybox_RIGHT.png
+SkyboxUp = Skybox_UP.png
+SkyboxDn = Skybox_DOWN.png
+```
+
+Do not claim to upload assets to Roblox. The app only creates files for the user to import.
+
+## Engineering and privacy requirements
+
+- Prefer local browser processing so uploaded skybox files remain on the user's device.
+- Use a Web Worker / OffscreenCanvas (where supported) or another non-blocking approach for high-resolution processing.
+- Use typed arrays and tile/row processing where helpful to control memory use.
+- Revoke temporary object URLs when no longer needed.
+- Validate ZIP contents and guard against malformed archives and unexpectedly huge files.
+- Do not require a Gemini API call to perform image conversion. Hydrogen is building the app; conversion itself is deterministic math.
+- Keep the projection engine separate from UI components so it can be unit-tested.
+- Add tests for face orientation, coordinate round-trip, panorama wrap, poles, all 12 edge adjacencies, six-file export, and cube/sphere preview parity.
+- Include clear progress, cancel, success, and error states.
+- Make the app responsive and keyboard accessible.
+
+## Required production hosting: Cloudflare Pages
+
+**The finished website will be hosted on Cloudflare Pages.** Google AI Studio App Builder with Gemini 4 Hydrogen is the development/build environment; Cloudflare Pages is the production hosting target. Build the app so it can be exported from AI Studio, committed to GitHub, and deployed to Pages without depending on the AI Studio preview runtime.
+
+- Prefer a static React + Vite application. The image conversion engine, 2D maps, 3D previews, seam diagnostics, and file exports should run entirely in the browser. The production app should not require a Node server, database, user accounts, Gemini API key, or server-side image processing for its core features.
+- Make the project Cloudflare Pages-compatible. Recommended Pages settings for React (Vite): production branch `main` (or clearly documented chosen branch), build command `npm run build`, build output directory `dist`, root directory the project root.
+- Ensure the build emits `dist/index.html` at the root and all bundled assets. If using client-side routes, verify direct navigation and refresh on nested routes; do not add a root-level custom `404.html` that disables Pages' normal SPA fallback unless a deliberate alternative routing strategy is implemented.
+- Include a concise `README_CLOUDFLARE_PAGES.md` with GitHub connection steps, Pages build settings, preview-deployment workflow, custom-domain notes, and troubleshooting. Do not include secrets or API keys in client code.
+- Keep the application usable on a real `*.pages.dev` deployment, not just inside AI Studio's live preview. Test drag/drop, file reads, ZIP extraction, high-resolution processing, WebGL previews, individual PNG downloads, and ZIP downloads from the deployed URL.
+- Use Cloudflare Pages Git integration so production-branch pushes update the production site and feature branches / pull requests can be checked using preview deployments. Do not attempt to deploy this as a Google Cloud Run-only application.
+- Be explicit that Cloudflare Pages hosts the website itself. Uploaded skybox files should remain local to the user's browser by default and must not be uploaded to Cloudflare or another server for conversion.
+
+## Accuracy and honesty requirements
+
+- Explain that a cubemap is already a directional representation around a center; the spherical panorama is an intermediate projection, not a reconstruction of physical geometry.
+- A round trip with neutral warp should approximately preserve the source images. If the tool changes their appearance, show which operation caused it (blend, resampling, orientation, or angular warp).
+- Do not promise that seams are visually invisible in every renderer just because the edge pixels match numerically.
+- Do not create artificial blank/dark cutouts to imitate a circular ceiling.
+- Do not fabricate missing sky content. When faces disagree or the source lacks data, surface a warning and offer blend/repair controls.
+
+## Acceptance checklist - do not call the app complete until these pass
+
+- [ ] The user can upload six files, a ZIP, a cubemap cross, or a 2:1 panorama.
+- [ ] Auto-face detection is visible and manually correctable.
+- [ ] The app generates a real 2:1 spherical master from six cubemap faces.
+- [ ] The app generates six full square perspective face images from the master.
+- [ ] All six outputs are valid PNGs with correct Roblox face orientation.
+- [ ] Every output pixel is filled from a valid direction; there are no circular masks or empty corners.
+- [ ] All 12 face joins are tested, including reversed edge order where needed.
+- [ ] There is an interactive 3D cube preview.
+- [ ] There is an interactive 3D sphere preview.
+- [ ] Cube and sphere previews use the same directional environment and synchronized camera controls.
+- [ ] There is a 2D equirectangular panorama map.
+- [ ] There is a 2D cubemap cross map.
+- [ ] The user can download each PNG individually.
+- [ ] The user can download all six as a ZIP.
+- [ ] The user can optionally download the panorama, cross preview, and seam report.
+- [ ] The app works without any Roblox script, model, MeshPart, plugin, or account.
+- [ ] The conversion is local/browser-based unless a server requirement is clearly justified and disclosed.
+- [ ] A real sample project passes round-trip tests and the seam checker.
+
+## Build approach
+
+Start by implementing and testing the projection engine using a small synthetic test environment with labeled directions (front=red, back=cyan, left=green, right=orange, up=blue, down=yellow). Verify orientation and edge matching before styling the app. Then implement the upload flow and exports. Then build the 2D/3D previews and controls. Finally, polish the full experience, run a clean production build, and verify the exported Vite `dist` folder on Cloudflare Pages preview deployment.
+
+Please create the complete working application now. Take full creative direction over the design. Prioritize mathematical correctness, a great visual experience, and useful exports over superficial UI effects.

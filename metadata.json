@@ -1,0 +1,6 @@
+{
+  "name": "SphereCast — Spherical Skybox Converter",
+  "description": "Convert six-face Roblox cubemap skyboxes, cross atlases, and 2:1 panoramas into seam-checked spherical projections in the browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

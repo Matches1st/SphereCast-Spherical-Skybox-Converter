@@ -1,0 +1,88 @@
+{
+  "face_size": 1024,
+  "faces": [
+    "FRONT",
+    "LEFT",
+    "BACK",
+    "RIGHT",
+    "UP",
+    "DOWN"
+  ],
+  "edge_pairs_checked": 12,
+  "max_channel_difference": 0,
+  "mismatched_pixels_total": 0,
+  "joins": [
+    {
+      "join": "BACK.top--UP.left",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "BACK.bottom--DOWN.left",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "BACK.left--LEFT.right",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "BACK.right--RIGHT.left",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "FRONT.top--UP.right",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "FRONT.bottom--DOWN.right",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "FRONT.left--RIGHT.right",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "FRONT.right--LEFT.left",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "LEFT.top--UP.top",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "LEFT.bottom--DOWN.bottom",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "RIGHT.top--UP.bottom",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    },
+    {
+      "join": "RIGHT.bottom--DOWN.top",
+      "max_channel_difference": 0,
+      "mean_channel_difference": 0.0,
+      "mismatched_pixels": 0
+    }
+  ]
+}
