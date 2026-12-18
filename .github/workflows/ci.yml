@@ -13,19 +13,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          bun-version: latest
+          node-version: 22
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: npm install
 
       - name: Run unit tests
-        run: bun run test
+        run: npm run test
 
       - name: Run ESLint
-        run: bun run lint
+        run: npm run lint
 
       - name: Build static Cloudflare Pages export
-        run: bun run build
+        run: npm run build
