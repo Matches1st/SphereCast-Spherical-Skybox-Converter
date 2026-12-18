@@ -1,5 +1,11 @@
 {
   "name": "spherecast-spherical-skybox-converter",
   "compatibility_date": "2026-12-18",
-  "pages_build_output_dir": "./out"
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  },
+  "observability": {
+    "enabled": true
+  }
 }
