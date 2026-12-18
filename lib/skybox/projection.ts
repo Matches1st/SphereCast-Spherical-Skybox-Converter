@@ -898,11 +898,14 @@ export function convertCubemapPipeline(
   outputFaces: CubemapFaces;
   seamReport: SeamReport;
 } {
-  const baseH = Math.max(sourceFaces.FRONT.height, settings.faceSize);
+  const maxSourceH = Math.max(
+    settings.faceSize,
+    ...FACE_ORDER.map((f) => sourceFaces[f].height)
+  );
   const masterHeight =
     settings.quality === 'supersampled'
-      ? clamp(baseH * 2, 1024, 4096)
-      : clamp(baseH, 512, 2048);
+      ? clamp(maxSourceH * 2, 1024, 4096)
+      : clamp(maxSourceH, 512, 2048);
   const masterWidth = masterHeight * 2;
 
   const master = cubemapToEquirectangular(sourceFaces, masterWidth, masterHeight, {

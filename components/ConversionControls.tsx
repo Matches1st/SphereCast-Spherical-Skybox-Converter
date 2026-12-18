@@ -8,10 +8,10 @@ import {
   AlphaMode,
   ConventionId,
   ConversionSettings,
-  RECOMMENDED_SPHERICAL_WARP_K,
   ResamplingQuality,
   SEAM_BLEND_PRESET_VALUES,
   SeamBlendPreset,
+  SPHERICAL_WARP_PRESETS,
 } from '@/lib/skybox/types';
 
 interface ConversionControlsProps {
@@ -33,12 +33,7 @@ const SEAM_PRESET_LABELS: Record<SeamBlendPreset, string> = {
   custom: 'Custom',
 };
 
-const DOME_CURVE_PRESETS: Array<{ label: string; k: number }> = [
-  { label: 'Recommended', k: RECOMMENDED_SPHERICAL_WARP_K },
-  { label: 'Neutral (V7)', k: 0 },
-  { label: 'Round Sky', k: -0.45 },
-  { label: 'Wide', k: 0.25 },
-];
+const DOME_CURVE_PRESETS = SPHERICAL_WARP_PRESETS;
 
 export default function ConversionControls({
   settings,

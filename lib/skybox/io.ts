@@ -322,6 +322,76 @@ export interface OutputMemoryAssessment {
   warning: string | null;
 }
 
+export const MAX_ZIP_BYTES = 150 * 1024 * 1024; // 150 MB compressed archive guard
+export const MAX_ZIP_ENTRIES = 64;
+export const MAX_SINGLE_DECOMPRESSED_BYTES = 64 * 1024 * 1024; // 64 MB per decompressed ZIP entry / file
+export const MAX_TOTAL_DECOMPRESSED_ZIP_BYTES = 250 * 1024 * 1024; // 250 MB cumulative extracted file guard
+export const MAX_IMAGE_DIM = 8192;
+export const MAX_SINGLE_IMAGE_PIXELS = 4096 * 4096 * 2; // 33.5M px (~134 MB RGBA) supports 8192x4096 panoramas & 4096 faces
+export const MAX_TOTAL_ZIP_PIXELS = 6 * 4096 * 4096 + 4096 * 2048; // ~109M px (~436 MB RGBA)
+
+export function validateZipArchiveSize(byteLength: number): void {
+  if (byteLength > MAX_ZIP_BYTES) {
+    throw new Error(
+      `ZIP archive exceeds ${Math.round(MAX_ZIP_BYTES / (1024 * 1024))} MB safety limit.`
+    );
+  }
+}
+
+export function validateZipEntryCount(count: number): void {
+  if (count === 0) {
+    throw new Error('ZIP archive contains no files.');
+  }
+  if (count > MAX_ZIP_ENTRIES) {
+    throw new Error(
+      `ZIP archive contains too many files (max ${MAX_ZIP_ENTRIES} entries supported).`
+    );
+  }
+}
+
+export function validateZipEntryBudget(
+  entryName: string,
+  entryBytes: number,
+  cumulativeBytesBefore: number
+): void {
+  if (entryBytes > MAX_SINGLE_DECOMPRESSED_BYTES) {
+    throw new Error(
+      `Entry "${entryName}" decompresses to more than ${Math.round(MAX_SINGLE_DECOMPRESSED_BYTES / (1024 * 1024))} MB and was blocked for browser memory safety.`
+    );
+  }
+  if (cumulativeBytesBefore + entryBytes > MAX_TOTAL_DECOMPRESSED_ZIP_BYTES) {
+    throw new Error(
+      `ZIP archive exceeds ${Math.round(MAX_TOTAL_DECOMPRESSED_ZIP_BYTES / (1024 * 1024))} MB total decompressed data limit.`
+    );
+  }
+}
+
+export function validateImageBounds(
+  width: number,
+  height: number,
+  label = 'image'
+): void {
+  if (width <= 0 || height <= 0) {
+    throw new Error(`${label} has invalid dimensions (${width}×${height}).`);
+  }
+  if (width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
+    throw new Error(`${label} exceeds maximum supported dimension (${MAX_IMAGE_DIM}px).`);
+  }
+  if (width * height > MAX_SINGLE_IMAGE_PIXELS) {
+    throw new Error(
+      `${label} (${width}×${height}) exceeds the ${(MAX_SINGLE_IMAGE_PIXELS / 1_000_000).toFixed(1)} MP pixel safety limit.`
+    );
+  }
+}
+
+export function validateCumulativeZipPixels(totalPixels: number): void {
+  if (totalPixels > MAX_TOTAL_ZIP_PIXELS) {
+    throw new Error(
+      `ZIP archive exceeds the total decoded pixel budget (${Math.round(MAX_TOTAL_ZIP_PIXELS / 1_000_000)} MP / ~${Math.round((MAX_TOTAL_ZIP_PIXELS * 4) / (1024 * 1024))} MB RGBA).`
+    );
+  }
+}
+
 /**
  * Estimate client-side RGBA buffer working memory for the selected output resolution and quality.
  */

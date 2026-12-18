@@ -16,14 +16,37 @@ import {
   formatSeamReportJson,
   generateExportReadme,
   getCrossSlots,
+  MAX_IMAGE_DIM,
+  MAX_SINGLE_DECOMPRESSED_BYTES,
+  MAX_SINGLE_IMAGE_PIXELS,
+  MAX_TOTAL_DECOMPRESSED_ZIP_BYTES,
+  MAX_TOTAL_ZIP_PIXELS,
+  MAX_ZIP_BYTES,
+  MAX_ZIP_ENTRIES,
+  validateCumulativeZipPixels,
+  validateImageBounds,
+  validateZipArchiveSize,
+  validateZipEntryBudget,
+  validateZipEntryCount,
 } from './io';
 
-export const MAX_ZIP_BYTES = 150 * 1024 * 1024; // 150 MB compressed archive guard
-export const MAX_SINGLE_DECOMPRESSED_BYTES = 64 * 1024 * 1024; // 64 MB per decompressed ZIP entry
-export const MAX_TOTAL_DECOMPRESSED_ZIP_BYTES = 250 * 1024 * 1024; // 250 MB cumulative extracted file guard
-export const MAX_IMAGE_DIM = 8192;
-export const MAX_SINGLE_IMAGE_PIXELS = 4096 * 4096 * 2; // 33.5M px (~134 MB RGBA) supports 8192x4096 panoramas & 4096 faces
-export const MAX_TOTAL_ZIP_PIXELS = 6 * 4096 * 4096 + 4096 * 2048; // ~109M px (~436 MB RGBA)
+export {
+  MAX_IMAGE_DIM,
+  MAX_SINGLE_DECOMPRESSED_BYTES,
+  MAX_SINGLE_IMAGE_PIXELS,
+  MAX_TOTAL_DECOMPRESSED_ZIP_BYTES,
+  MAX_TOTAL_ZIP_PIXELS,
+  MAX_ZIP_BYTES,
+  MAX_ZIP_ENTRIES,
+};
+
+function toImageData(img: RgbaImage): ImageData {
+  const arr =
+    img.data.buffer instanceof ArrayBuffer
+      ? (img.data as Uint8ClampedArray<ArrayBuffer>)
+      : new Uint8ClampedArray(img.data);
+  return new ImageData(arr, img.width, img.height);
+}
 
 export async function decodeBlobToRgba(blob: Blob, label = 'image'): Promise<RgbaImage> {
   if (blob.size > MAX_SINGLE_DECOMPRESSED_BYTES) {
@@ -33,16 +56,9 @@ export async function decodeBlobToRgba(blob: Blob, label = 'image'): Promise<Rgb
   }
   if (typeof createImageBitmap === 'function') {
     const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
     try {
-      if (bitmap.width > MAX_IMAGE_DIM || bitmap.height > MAX_IMAGE_DIM) {
-        throw new Error(`${label} exceeds maximum supported dimension (${MAX_IMAGE_DIM}px).`);
-      }
-      if (bitmap.width * bitmap.height > MAX_SINGLE_IMAGE_PIXELS) {
-        throw new Error(
-          `${label} (${bitmap.width}×${bitmap.height}) exceeds the ${(MAX_SINGLE_IMAGE_PIXELS / 1_000_000).toFixed(1)} MP pixel safety limit.`
-        );
-      }
-      const canvas = document.createElement('canvas');
+      validateImageBounds(bitmap.width, bitmap.height, label);
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
       const ctx = canvas.getContext('2d');
@@ -55,12 +71,15 @@ export async function decodeBlobToRgba(blob: Blob, label = 'image'): Promise<Rgb
         data: imgData.data,
       };
     } finally {
+      canvas.width = 0;
+      canvas.height = 0;
       bitmap.close();
     }
   }
 
   // Fallback via HTMLImageElement
   const url = URL.createObjectURL(blob);
+  const canvas = document.createElement('canvas');
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -68,13 +87,7 @@ export async function decodeBlobToRgba(blob: Blob, label = 'image'): Promise<Rgb
       el.onerror = () => reject(new Error(`Could not decode ${label}.`));
       el.src = url;
     });
-    const canvas = document.createElement('canvas');
-    if (img.naturalWidth > MAX_IMAGE_DIM || img.naturalHeight > MAX_IMAGE_DIM) {
-      throw new Error(`${label} exceeds maximum supported dimension (${MAX_IMAGE_DIM}px).`);
-    }
-    if (img.naturalWidth * img.naturalHeight > MAX_SINGLE_IMAGE_PIXELS) {
-      throw new Error(`${label} exceeds the pixel safety limit.`);
-    }
+    validateImageBounds(img.naturalWidth, img.naturalHeight, label);
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext('2d');
@@ -87,6 +100,8 @@ export async function decodeBlobToRgba(blob: Blob, label = 'image'): Promise<Rgb
       data: imgData.data,
     };
   } finally {
+    canvas.width = 0;
+    canvas.height = 0;
     URL.revokeObjectURL(url);
   }
 }
@@ -106,15 +121,19 @@ export async function rgbaToPngBlob(img: RgbaImage): Promise<Blob> {
   canvas.height = img.height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D canvas context unavailable.');
-  const imageData = new ImageData(new Uint8ClampedArray(img.data), img.width, img.height);
-  ctx.putImageData(imageData, 0, 0);
+  ctx.putImageData(toImageData(img), 0, 0);
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) reject(new Error('Failed to encode PNG blob.'));
-      else resolve(blob);
-    }, 'image/png');
-  });
+  try {
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (!blob) reject(new Error('Failed to encode PNG blob.'));
+        else resolve(blob);
+      }, 'image/png');
+    });
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 export function rgbaToPreviewDataUrl(img: RgbaImage, maxDim = 256): string {
@@ -127,21 +146,33 @@ export function rgbaToPreviewDataUrl(img: RgbaImage, maxDim = 256): string {
   srcCanvas.height = img.height;
   const sCtx = srcCanvas.getContext('2d');
   if (!sCtx) return '';
-  sCtx.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+  sCtx.putImageData(toImageData(img), 0, 0);
 
   if (w === img.width && h === img.height) {
-    return srcCanvas.toDataURL('image/png');
+    const url = srcCanvas.toDataURL('image/png');
+    srcCanvas.width = 0;
+    srcCanvas.height = 0;
+    return url;
   }
 
   const dstCanvas = document.createElement('canvas');
   dstCanvas.width = w;
   dstCanvas.height = h;
   const dCtx = dstCanvas.getContext('2d');
-  if (!dCtx) return '';
+  if (!dCtx) {
+    srcCanvas.width = 0;
+    srcCanvas.height = 0;
+    return '';
+  }
   dCtx.imageSmoothingEnabled = true;
   dCtx.imageSmoothingQuality = 'high';
   dCtx.drawImage(srcCanvas, 0, 0, w, h);
-  return dstCanvas.toDataURL('image/png');
+  const url = dstCanvas.toDataURL('image/png');
+  srcCanvas.width = 0;
+  srcCanvas.height = 0;
+  dstCanvas.width = 0;
+  dstCanvas.height = 0;
+  return url;
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -171,9 +202,7 @@ export async function readSkyboxZip(file: File): Promise<{
   images: ExtractedZipImage[];
   skippedFiles: string[];
 }> {
-  if (file.size > MAX_ZIP_BYTES) {
-    throw new Error(`ZIP archive exceeds ${Math.round(MAX_ZIP_BYTES / (1024 * 1024))} MB safety limit.`);
-  }
+  validateZipArchiveSize(file.size);
   const zip = await JSZip.loadAsync(file);
   const entries = Object.values(zip.files).filter((entry) => {
     if (entry.dir) return false;
@@ -181,12 +210,7 @@ export async function readSkyboxZip(file: File): Promise<{
     return true;
   });
 
-  if (entries.length === 0) {
-    throw new Error('ZIP archive contains no files.');
-  }
-  if (entries.length > 64) {
-    throw new Error('ZIP archive contains too many files (max 64 entries supported).');
-  }
+  validateZipEntryCount(entries.length);
 
   const images: ExtractedZipImage[] = [];
   const skippedFiles: string[] = [];
@@ -203,33 +227,16 @@ export async function readSkyboxZip(file: File): Promise<{
     // Check ZIP header uncompressed size before allocating memory
     const headerMeta = (entry as unknown as { _data?: { uncompressedSize?: number } })._data;
     const declaredSize = typeof headerMeta?.uncompressedSize === 'number' ? headerMeta.uncompressedSize : 0;
-    if (declaredSize > MAX_SINGLE_DECOMPRESSED_BYTES) {
-      throw new Error(
-        `Entry "${entry.name}" decompresses to more than ${Math.round(MAX_SINGLE_DECOMPRESSED_BYTES / (1024 * 1024))} MB and was blocked for browser memory safety.`
-      );
-    }
-    if (cumulativeDecompressedBytes + declaredSize > MAX_TOTAL_DECOMPRESSED_ZIP_BYTES) {
-      throw new Error(
-        `ZIP archive exceeds ${Math.round(MAX_TOTAL_DECOMPRESSED_ZIP_BYTES / (1024 * 1024))} MB total decompressed data limit.`
-      );
-    }
+    validateZipEntryBudget(entry.name, declaredSize, cumulativeDecompressedBytes);
 
     try {
       const blob = await entry.async('blob');
+      validateZipEntryBudget(entry.name, blob.size, cumulativeDecompressedBytes);
       cumulativeDecompressedBytes += blob.size;
-      if (cumulativeDecompressedBytes > MAX_TOTAL_DECOMPRESSED_ZIP_BYTES) {
-        throw new Error(
-          `ZIP archive exceeds ${Math.round(MAX_TOTAL_DECOMPRESSED_ZIP_BYTES / (1024 * 1024))} MB total extracted size limit.`
-        );
-      }
 
       const rgba = await decodeBlobToRgba(blob, entry.name);
       cumulativePixels += rgba.width * rgba.height;
-      if (cumulativePixels > MAX_TOTAL_ZIP_PIXELS) {
-        throw new Error(
-          `ZIP archive exceeds the total decoded pixel budget (${Math.round(MAX_TOTAL_ZIP_PIXELS / 1_000_000)} MP / ~${Math.round((MAX_TOTAL_ZIP_PIXELS * 4) / (1024 * 1024))} MB RGBA).`
-        );
-      }
+      validateCumulativeZipPixels(cumulativePixels);
 
       const detection = detectFaceFromFilename(entry.name);
       images.push({
@@ -240,7 +247,7 @@ export async function readSkyboxZip(file: File): Promise<{
     } catch (err) {
       if (
         err instanceof Error &&
-        /(limit|budget|blocked|exceeds)/i.test(err.message)
+        /(limit|budget|blocked|exceeds|dimension|invalid)/i.test(err.message)
       ) {
         throw err;
       }

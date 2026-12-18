@@ -82,6 +82,13 @@ export const SEAM_BLEND_PRESET_VALUES: Record<Exclude<SeamBlendPreset, 'custom'>
 
 export const RECOMMENDED_SPHERICAL_WARP_K = -0.2;
 
+export const SPHERICAL_WARP_PRESETS: ReadonlyArray<{ label: string; k: number }> = [
+  { label: 'Recommended', k: RECOMMENDED_SPHERICAL_WARP_K },
+  { label: 'Neutral (V7)', k: 0 },
+  { label: 'Round Sky', k: -0.45 },
+  { label: 'Wide', k: 0.25 },
+];
+
 export function createDefaultSettings(): ConversionSettings {
   return {
     faceSize: 1024,

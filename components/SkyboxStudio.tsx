@@ -50,6 +50,7 @@ export default function SkyboxStudio() {
 
   const [settings, setSettings] = useState<ConversionSettings>(() => createDefaultSettings());
   const [appliedConfigKey, setAppliedConfigKey] = useState<string | null>(null);
+  const [appliedSettings, setAppliedSettings] = useState<ConversionSettings | null>(null);
   const [appliedWarpK, setAppliedWarpK] = useState<number>(() => createDefaultSettings().angularWarpK);
 
   const [master, setMaster] = useState<RgbaImage | null>(null);
@@ -139,6 +140,7 @@ export default function SkyboxStudio() {
         setOutputFaces(result.outputFaces);
         setSeamReport(result.seamReport);
         setAppliedWarpK(cfg.angularWarpK);
+        setAppliedSettings(cfg);
         setAppliedConfigKey(
           JSON.stringify({
             seamBlendBand: cfg.seamBlendBand,
@@ -267,10 +269,38 @@ export default function SkyboxStudio() {
     setMaster(null);
     setOutputFaces(null);
     setSeamReport(null);
+    setAppliedConfigKey(null);
+    setAppliedSettings(null);
     setSourceLabel('Empty Workspace');
     setSelectedJoinId(null);
     setConversionError(null);
   };
+
+  const hasPendingChanges = useMemo(() => {
+    if (appliedConfigKey === null) return false;
+    return (
+      appliedConfigKey !==
+      JSON.stringify({
+        seamBlendBand: settings.seamBlendBand,
+        faceSize: settings.faceSize,
+        angularWarpK: settings.angularWarpK,
+        quality: settings.quality,
+        sourceConvention: settings.sourceConvention,
+        targetConvention: settings.targetConvention,
+        alphaMode: settings.alphaMode,
+        flattenColor: settings.flattenColor,
+        faceTransforms: settings.faceTransforms,
+      })
+    );
+  }, [appliedConfigKey, settings]);
+
+  const effectiveExportSettings = useMemo<ConversionSettings>(() => {
+    if (!appliedSettings) return settings;
+    return {
+      ...appliedSettings,
+      filenamePrefix: settings.filenamePrefix,
+    };
+  }, [appliedSettings, settings]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -319,7 +349,7 @@ export default function SkyboxStudio() {
               {outputFaces && seamReport ? (
                 <button
                   type="button"
-                  onClick={() => buildAndDownloadSkyboxZip(outputFaces, seamReport, settings)}
+                  onClick={() => buildAndDownloadSkyboxZip(outputFaces, seamReport, effectiveExportSettings)}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] shadow-xs transition-colors whitespace-nowrap shrink-0"
                 >
                   <Archive className="w-3.5 h-3.5" />
@@ -400,6 +430,9 @@ export default function SkyboxStudio() {
               setMaster(null);
               setOutputFaces(null);
               setSeamReport(null);
+              setAppliedConfigKey(null);
+              setAppliedSettings(null);
+              setConversionError(null);
             }}
             onAssignAllFaces={(slots, label) => {
               setSourceMode('cubemap');
@@ -414,14 +447,23 @@ export default function SkyboxStudio() {
             }}
             onSwapFaces={(faceA, faceB) => {
               const nextSlots = { ...faceSlots };
-              const tmp = nextSlots[faceA];
-              nextSlots[faceA] = nextSlots[faceB];
-              nextSlots[faceB] = tmp;
+              const tmpA = nextSlots[faceA];
+              const tmpB = nextSlots[faceB];
+              if (tmpB) nextSlots[faceA] = tmpB;
+              else delete nextSlots[faceA];
+              if (tmpA) nextSlots[faceB] = tmpA;
+              else delete nextSlots[faceB];
               setFaceSlots(nextSlots);
               if (FACE_ORDER.every((f) => Boolean(nextSlots[f]))) {
                 const full = {} as CubemapFaces;
                 for (const f of FACE_ORDER) full[f] = nextSlots[f]!.image;
                 void runConversionWith('cubemap', full, null, settings);
+              } else {
+                setMaster(null);
+                setOutputFaces(null);
+                setSeamReport(null);
+                setAppliedConfigKey(null);
+                setAppliedSettings(null);
               }
             }}
             onUpdateFaceTransform={(face, nextTf: FaceTransform) => {
@@ -463,21 +505,7 @@ export default function SkyboxStudio() {
           <ConversionControls
             settings={settings}
             isConverting={isConverting}
-            hasPendingChanges={
-              appliedConfigKey !== null &&
-              appliedConfigKey !==
-                JSON.stringify({
-                  seamBlendBand: settings.seamBlendBand,
-                  faceSize: settings.faceSize,
-                  angularWarpK: settings.angularWarpK,
-                  quality: settings.quality,
-                  sourceConvention: settings.sourceConvention,
-                  targetConvention: settings.targetConvention,
-                  alphaMode: settings.alphaMode,
-                  flattenColor: settings.flattenColor,
-                  faceTransforms: settings.faceTransforms,
-                })
-            }
+            hasPendingChanges={hasPendingChanges}
             progressText={progressText}
             progressPct={progressPct}
             onChangeSettings={(updater) => setSettings((prev) => updater(prev))}
@@ -546,6 +574,7 @@ export default function SkyboxStudio() {
             {studioTab === '3d' ? (
               <Skybox3DViewport
                 sourceFaces={sourceFacesComplete}
+                sourceEquirect={sourceEquirect}
                 sourceTransforms={settings.faceTransforms}
                 sourceConvention={settings.sourceConvention}
                 outputFaces={outputFaces}
@@ -559,8 +588,8 @@ export default function SkyboxStudio() {
               <Maps2DView
                 master={master}
                 outputFaces={outputFaces}
-                targetConvention={settings.targetConvention}
-                filenamePrefix={settings.filenamePrefix}
+                targetConvention={effectiveExportSettings.targetConvention}
+                filenamePrefix={effectiveExportSettings.filenamePrefix}
                 seamReport={seamReport}
                 onJumpToDirection={handleJumpDirection}
               />
@@ -571,7 +600,7 @@ export default function SkyboxStudio() {
           <div id="seam-diagnostics">
             <SeamDiagnostics
               seamReport={seamReport}
-              filenamePrefix={settings.filenamePrefix}
+              filenamePrefix={effectiveExportSettings.filenamePrefix}
               selectedJoinId={selectedJoinId}
               onSelectJoin={setSelectedJoinId}
               onJumpToEdge={handleJumpDirection}
@@ -583,7 +612,9 @@ export default function SkyboxStudio() {
             outputFaces={outputFaces}
             master={master}
             seamReport={seamReport}
-            settings={settings}
+            settings={effectiveExportSettings}
+            hasPendingChanges={hasPendingChanges}
+            onApplyAndConvert={handleTriggerRun}
           />
         </main>
 

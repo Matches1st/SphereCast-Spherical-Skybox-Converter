@@ -201,8 +201,12 @@ export default function ImportWorkbench({
         previewUrl,
         autoDetected: false,
       });
-    } catch {
-      setModalError(`Could not read "${file.name}". Please choose a valid image file.`);
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : `Could not read "${file.name}". Please choose a valid image file.`
+      );
     }
   };
 
@@ -215,6 +219,9 @@ export default function ImportWorkbench({
     const tileW = Math.floor(image.width / cols);
     const tileH = Math.floor(image.height / rows);
     const tileSize = Math.min(tileW, tileH);
+    if (tileSize <= 0) {
+      throw new Error('Cross image is too small to extract cubemap tiles.');
+    }
     const assignments: Record<string, FaceName> = {};
     const tilePreviews: Record<string, string> = {};
 
@@ -254,7 +261,9 @@ export default function ImportWorkbench({
     setBusyLabel('Reading image files...');
     try {
       const nextSlots: Partial<Record<FaceName, UploadedFaceSlot>> = { ...faceSlots };
+      const seenInBatch = new Set<FaceName>();
       const pending: UnassignedItem[] = [];
+      let assignedAny = false;
 
       for (const file of list) {
         if (!/\.(png|jpg|jpeg|webp)$/i.test(file.name)) {
@@ -266,13 +275,15 @@ export default function ImportWorkbench({
           const previewUrl = rgbaToPreviewDataUrl(rgba, 200);
           const det = detectFaceFromFilename(file.name);
 
-          if (det.face && det.confidence === 'high' && !nextSlots[det.face]) {
+          if (det.face && det.confidence === 'high' && !seenInBatch.has(det.face)) {
+            seenInBatch.add(det.face);
             nextSlots[det.face] = {
               filename: file.name,
               image: rgba,
               previewUrl,
               autoDetected: true,
             };
+            assignedAny = true;
           } else {
             pending.push({
               id: `${file.name}-${Math.random().toString(36).slice(2, 7)}`,
@@ -282,13 +293,19 @@ export default function ImportWorkbench({
               reason: det.confidence === 'ambiguous' ? 'ambiguous' : det.face ? 'duplicate' : 'unknown',
             });
           }
-        } catch {
-          setErrorMessage(`Failed to decode "${file.name}". Ensure it is a valid PNG, JPG, or WebP image.`);
+        } catch (err) {
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : `Failed to decode "${file.name}". Ensure it is a valid PNG, JPG, or WebP image.`
+          );
         }
       }
 
       setUnassigned(pending);
-      onAssignAllFaces(nextSlots, 'Custom 6-Face Upload');
+      if (assignedAny) {
+        onAssignAllFaces(nextSlots, 'Custom 6-Face Upload');
+      }
     } finally {
       setBusyLabel(null);
     }
@@ -433,8 +450,10 @@ export default function ImportWorkbench({
         previewUrl: rgbaToPreviewDataUrl(img, 200),
         autoDetected: false,
       });
-    } catch {
-      setErrorMessage(`Could not read "${file.name}" for ${targetFace}.`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : `Could not read "${file.name}" for ${targetFace}.`
+      );
     }
   };
 
@@ -489,7 +508,16 @@ export default function ImportWorkbench({
 
           <button
             type="button"
-            onClick={onResetWorkspace}
+            onClick={() => {
+              setUnassigned([]);
+              setZipSkipped([]);
+              setCrossSheet(null);
+              setErrorMessage(null);
+              setModalError(null);
+              setStagedSlot(null);
+              setActiveModalFace(null);
+              onResetWorkspace();
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
           >
             <RotateCcw className="w-3.5 h-3.5" />

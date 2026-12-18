@@ -1,8 +1,7 @@
 import {
   analyzeCubemapSeams,
-  clamp,
   conditionEquirectangularPoles,
-  cubemapToEquirectangular,
+  convertCubemapPipeline,
   equirectangularToCubemap,
 } from './projection';
 import { ConversionSettings, CubemapFaces, FACE_ORDER, RgbaImage } from './types';
@@ -34,51 +33,35 @@ export type WorkerResponse =
     }
   | { type: 'error'; jobId: number; error: string };
 
+function collectTransferables(
+  master: RgbaImage,
+  outputFaces: CubemapFaces,
+  seamReport: ReturnType<typeof analyzeCubemapSeams>
+): ArrayBuffer[] {
+  const transferables: ArrayBuffer[] = [master.data.buffer as ArrayBuffer];
+  for (const f of FACE_ORDER) {
+    transferables.push(outputFaces[f].data.buffer as ArrayBuffer);
+  }
+  for (const j of seamReport.joins) {
+    transferables.push(j.stripA.buffer as ArrayBuffer);
+    transferables.push(j.stripB.buffer as ArrayBuffer);
+    transferables.push(j.diffStrip.buffer as ArrayBuffer);
+  }
+  return transferables;
+}
+
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.type === 'convert_cubemap') {
       const { sourceFaces, settings, jobId } = msg;
-      const masterHeight = clamp(Math.max(sourceFaces.FRONT.height, settings.faceSize), 512, 2048);
-      const masterWidth = masterHeight * 2;
-
-      const master = cubemapToEquirectangular(sourceFaces, masterWidth, masterHeight, {
-        convention: settings.sourceConvention,
-        transforms: settings.faceTransforms,
-        seamBlendBand: settings.seamBlendBand,
-        quality: settings.quality,
-        alphaMode: settings.alphaMode,
-        flattenColor: settings.flattenColor,
-        onProgress: (p) => {
-          self.postMessage({ type: 'progress', jobId, stage: 'master', progress: p } satisfies WorkerResponse);
+      const { master, outputFaces, seamReport } = convertCubemapPipeline(sourceFaces, settings, {
+        onStage: (stage, progress) => {
+          self.postMessage({ type: 'progress', jobId, stage, progress } satisfies WorkerResponse);
         },
       });
 
-      const outputFaces = equirectangularToCubemap(master, settings.faceSize, {
-        convention: settings.targetConvention,
-        angularWarpK: settings.angularWarpK,
-        quality: settings.quality,
-        alphaMode: settings.alphaMode,
-        flattenColor: settings.flattenColor,
-        onProgress: (p) => {
-          self.postMessage({ type: 'progress', jobId, stage: 'faces', progress: p } satisfies WorkerResponse);
-        },
-      });
-
-      self.postMessage({ type: 'progress', jobId, stage: 'seams', progress: 0 } satisfies WorkerResponse);
-      const seamReport = analyzeCubemapSeams(outputFaces, settings.targetConvention);
-      self.postMessage({ type: 'progress', jobId, stage: 'seams', progress: 1 } satisfies WorkerResponse);
-
-      const transferables: ArrayBuffer[] = [master.data.buffer as ArrayBuffer];
-      for (const f of FACE_ORDER) {
-        transferables.push(outputFaces[f].data.buffer as ArrayBuffer);
-      }
-      for (const j of seamReport.joins) {
-        transferables.push(j.stripA.buffer as ArrayBuffer);
-        transferables.push(j.stripB.buffer as ArrayBuffer);
-        transferables.push(j.diffStrip.buffer as ArrayBuffer);
-      }
-
+      const transferables = collectTransferables(master, outputFaces, seamReport);
       self.postMessage(
         { type: 'complete', jobId, master, outputFaces, seamReport } satisfies WorkerResponse,
         transferables as unknown as StructuredSerializeOptions
@@ -108,11 +91,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       const seamReport = analyzeCubemapSeams(outputFaces, settings.targetConvention);
       self.postMessage({ type: 'progress', jobId, stage: 'seams', progress: 1 } satisfies WorkerResponse);
 
-      const transferables: ArrayBuffer[] = [master.data.buffer as ArrayBuffer];
-      for (const f of FACE_ORDER) {
-        transferables.push(outputFaces[f].data.buffer as ArrayBuffer);
-      }
-
+      const transferables = collectTransferables(master, outputFaces, seamReport);
       self.postMessage(
         { type: 'complete', jobId, master, outputFaces, seamReport } satisfies WorkerResponse,
         transferables as unknown as StructuredSerializeOptions

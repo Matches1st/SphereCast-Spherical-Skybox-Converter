@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Archive, Check, Copy, Download, FileText, Globe, Grid2X2, Info } from 'lucide-react';
+import { AlertTriangle, Archive, Check, Copy, Download, FileText, Globe, Grid2X2, Info } from 'lucide-react';
 import {
   buildAndDownloadSkyboxZip,
   renderCrossPreviewBlob,
@@ -30,6 +30,8 @@ interface ExportPanelProps {
   master: RgbaImage | null;
   seamReport: SeamReport | null;
   settings: ConversionSettings;
+  hasPendingChanges?: boolean;
+  onApplyAndConvert?: () => void;
 }
 
 export default function ExportPanel({
@@ -37,6 +39,8 @@ export default function ExportPanel({
   master,
   seamReport,
   settings,
+  hasPendingChanges = false,
+  onApplyAndConvert,
 }: ExportPanelProps) {
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [copiedMap, setCopiedMap] = useState(false);
@@ -77,7 +81,23 @@ export default function ExportPanel({
       setCopiedMap(true);
       window.setTimeout(() => setCopiedMap(false), 2000);
     } catch {
-      // Fallback ignored if clipboard blocked
+      try {
+        const el = document.createElement('textarea');
+        el.value = robloxPropertyText;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        const ok = document.execCommand('copy');
+        el.remove();
+        if (ok) {
+          setCopiedMap(true);
+          window.setTimeout(() => setCopiedMap(false), 2000);
+        }
+      } catch {
+        // Clipboard unavailable
+      }
     }
   };
 
@@ -121,6 +141,29 @@ export default function ExportPanel({
       </div>
 
       <div className="p-5 space-y-6">
+        {hasPendingChanges && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                You changed conversion settings since the last run. Exports below currently reflect your previous conversion ({settings.faceSize}×{settings.faceSize}, k = {settings.angularWarpK.toFixed(2)}).
+              </span>
+            </div>
+            {onApplyAndConvert && (
+              <button
+                type="button"
+                onClick={onApplyAndConvert}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 text-white font-semibold hover:bg-amber-600 transition-colors whitespace-nowrap shrink-0"
+              >
+                Apply Changes &amp; Update Exports
+              </button>
+            )}
+          </div>
+        )}
+
         {/* 6 Individual Face Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           {FACE_ORDER.map((face) => {

@@ -10,7 +10,7 @@ When connecting your GitHub repository in the Cloudflare Dashboard (**Workers & 
 | --- | --- |
 | **Framework preset** | `Next.js (Static HTML Export)` (or `None`) |
 | **Production branch** | `main` |
-| **Build command** | `npm run build` |
+| **Build command** | `bun run build` |
 | **Build output directory** | `out` |
 | **Root directory** | `/` (repository root) |
 
@@ -26,13 +26,13 @@ None required. Leave environment variables empty so no secrets are bundled into 
 ## Local Pre-Deploy Checklist
 
 ```bash
-npm install
-npx tsx --test lib/skybox/projection.test.ts lib/skybox/io.test.ts
-npm run lint
-npm run build
+bun install --frozen-lockfile
+bun run test
+bun run lint
+bun run build
 ```
 
-Verify that `out/index.html` and `out/samples/purple-night/*.png` exist after `npm run build`.
+Verify that `out/index.html` and `out/samples/purple-night/*.png` exist after `bun run build`.
 
 ## Privacy Boundary
 

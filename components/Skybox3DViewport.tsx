@@ -36,6 +36,7 @@ export interface CameraViewState {
 
 interface Skybox3DViewportProps {
   sourceFaces: CubemapFaces | null;
+  sourceEquirect?: RgbaImage | null;
   sourceTransforms: Record<FaceName, FaceTransform>;
   sourceConvention: ConventionId;
   outputFaces: CubemapFaces | null;
@@ -135,6 +136,7 @@ function buildFaceQuadGeometry(
 
 export default function Skybox3DViewport({
   sourceFaces,
+  sourceEquirect = null,
   sourceTransforms,
   sourceConvention,
   outputFaces,
@@ -184,6 +186,7 @@ export default function Skybox3DViewport({
 
   const dataRef = useRef({
     sourceFaces,
+    sourceEquirect,
     sourceTransforms,
     sourceConvention,
     outputFaces,
@@ -229,6 +232,7 @@ export default function Skybox3DViewport({
   useEffect(() => {
     dataRef.current = {
       sourceFaces,
+      sourceEquirect,
       sourceTransforms,
       sourceConvention,
       outputFaces,
@@ -237,7 +241,7 @@ export default function Skybox3DViewport({
     };
     syncSceneTexturesRef.current();
     requestRenderRef.current();
-  }, [sourceFaces, sourceTransforms, sourceConvention, outputFaces, master, targetConvention]);
+  }, [sourceFaces, sourceEquirect, sourceTransforms, sourceConvention, outputFaces, master, targetConvention]);
 
   useEffect(() => {
     if (!viewTargetRequest) return;
@@ -320,7 +324,7 @@ export default function Skybox3DViewport({
     const outputCubeGroup = new THREE.Group();
     cubeScene.add(outputCubeGroup);
 
-    // Scene 2: Source ("Before") Cube
+    // Scene 2: Source ("Before") Cube + optional Equirectangular fallback sphere
     const beforeScene = new THREE.Scene();
     beforeScene.background = new THREE.Color(0x161b26);
     const beforeCubeGroup = new THREE.Group();
@@ -330,23 +334,14 @@ export default function Skybox3DViewport({
     const sphereScene = new THREE.Scene();
     sphereScene.background = new THREE.Color(0x161b26);
     const sphereGeo = new THREE.SphereGeometry(12, 96, 64);
-    const sphereUniforms = {
-      uEquirectMap: { value: null as THREE.DataTexture | null },
-      uShowGrid: { value: 0.0 },
-      uAngularWarpK: { value: angularWarpKRef.current },
-    };
-    const sphereMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: sphereUniforms,
-      vertexShader: `
+    const sphereVertexShader = `
         varying vec3 vWorldPos;
         void main() {
           vWorldPos = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
-      `,
-      fragmentShader: `
+      `;
+    const sphereFragmentShader = `
         uniform sampler2D uEquirectMap;
         uniform float uShowGrid;
         uniform float uAngularWarpK;
@@ -374,7 +369,35 @@ export default function Skybox3DViewport({
           }
           gl_FragColor = vec4(col.rgb, 1.0);
         }
-      `,
+      `;
+
+    const beforeSphereUniforms = {
+      uEquirectMap: { value: null as THREE.DataTexture | null },
+      uShowGrid: { value: 0.0 },
+      uAngularWarpK: { value: 0.0 },
+    };
+    const beforeSphereMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: beforeSphereUniforms,
+      vertexShader: sphereVertexShader,
+      fragmentShader: sphereFragmentShader,
+    });
+    const beforeSphereMesh = new THREE.Mesh(sphereGeo, beforeSphereMat);
+    beforeSphereMesh.visible = false;
+    beforeScene.add(beforeSphereMesh);
+
+    const sphereUniforms = {
+      uEquirectMap: { value: null as THREE.DataTexture | null },
+      uShowGrid: { value: 0.0 },
+      uAngularWarpK: { value: angularWarpKRef.current },
+    };
+    const sphereMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: sphereUniforms,
+      vertexShader: sphereVertexShader,
+      fragmentShader: sphereFragmentShader,
     });
     const sphereMesh = new THREE.Mesh(sphereGeo, sphereMat);
     sphereScene.add(sphereMesh);
@@ -419,6 +442,7 @@ export default function Skybox3DViewport({
     const outputTextures: THREE.DataTexture[] = [];
     const beforeTextures: THREE.DataTexture[] = [];
     let currentEquirectTex: THREE.DataTexture | null = null;
+    let beforeEquirectTex: THREE.DataTexture | null = null;
 
     const clearGroup = (group: THREE.Group, texList: THREE.DataTexture[]) => {
       while (group.children.length > 0) {
@@ -462,6 +486,7 @@ export default function Skybox3DViewport({
     syncSceneTexturesRef.current = () => {
       const {
         sourceFaces: sf,
+        sourceEquirect: se,
         sourceTransforms: st,
         sourceConvention: sc,
         outputFaces: of,
@@ -471,6 +496,21 @@ export default function Skybox3DViewport({
 
       populateCubeGroup(outputCubeGroup, outputTextures, of, tc);
       populateCubeGroup(beforeCubeGroup, beforeTextures, sf, sc, st);
+
+      if (beforeEquirectTex) {
+        beforeEquirectTex.dispose();
+        beforeEquirectTex = null;
+      }
+      if (!sf && se) {
+        beforeCubeGroup.visible = false;
+        beforeEquirectTex = createEquirectTexture(se);
+        beforeSphereUniforms.uEquirectMap.value = beforeEquirectTex;
+        beforeSphereMesh.visible = true;
+      } else {
+        beforeCubeGroup.visible = true;
+        beforeSphereUniforms.uEquirectMap.value = null;
+        beforeSphereMesh.visible = false;
+      }
 
       if (currentEquirectTex) {
         currentEquirectTex.dispose();
@@ -494,8 +534,9 @@ export default function Skybox3DViewport({
       const showSphereOverlay = wf || sm || Boolean(activeJoin);
 
       cubeWireOverlay.group.visible = showCubeOverlay;
-      beforeWireOverlay.group.visible = showCubeOverlay;
+      beforeWireOverlay.group.visible = showCubeOverlay && beforeCubeGroup.visible;
       sphereWireOverlay.group.visible = showSphereOverlay;
+      beforeSphereUniforms.uShowGrid.value = wf ? 1.0 : 0.0;
       sphereUniforms.uShowGrid.value = wf ? 1.0 : 0.0;
       sphereUniforms.uAngularWarpK.value = angularWarpKRef.current;
 
@@ -621,7 +662,10 @@ export default function Skybox3DViewport({
       const height = container?.clientHeight ?? 480;
       if (width === 0 || height === 0) return false;
 
-      if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
+      const dpr = renderer.getPixelRatio();
+      const targetBufW = Math.floor(width * dpr);
+      const targetBufH = Math.floor(height * dpr);
+      if (renderer.domElement.width !== targetBufW || renderer.domElement.height !== targetBufH) {
         renderer.setSize(width, height, false);
       }
 
@@ -727,11 +771,69 @@ export default function Skybox3DViewport({
       clearGroup(outputCubeGroup, outputTextures);
       clearGroup(beforeCubeGroup, beforeTextures);
       currentEquirectTex?.dispose();
+      beforeEquirectTex?.dispose();
       sphereGeo.dispose();
+      beforeSphereMat.dispose();
       sphereMat.dispose();
       renderer.dispose();
     };
   }, []);
+
+  // Before / After split divider dragging (direct pointer tracking against viewport frame)
+  const splitDraggingRef = useRef(false);
+
+  const updateSplitFromClientX = (clientX: number) => {
+    const frame = viewportFrameRef.current;
+    if (!frame) return;
+    const rect = frame.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const raw = (clientX - rect.left) / rect.width;
+    const clamped = Math.max(0.05, Math.min(0.95, raw));
+    splitRatioRef.current = clamped;
+    setSplitRatio(clamped);
+    requestRenderRef.current();
+  };
+
+  const handleSplitPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    splitDraggingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updateSplitFromClientX(e.clientX);
+  };
+
+  const handleSplitPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!splitDraggingRef.current) return;
+    e.stopPropagation();
+    updateSplitFromClientX(e.clientX);
+  };
+
+  const handleSplitPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!splitDraggingRef.current) return;
+    e.stopPropagation();
+    splitDraggingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSplitKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    let next: number | null = null;
+    if (e.key === 'ArrowLeft') next = Math.max(0.05, splitRatioRef.current - step);
+    else if (e.key === 'ArrowRight') next = Math.min(0.95, splitRatioRef.current + step);
+    else if (e.key === 'Home') next = 0.05;
+    else if (e.key === 'End') next = 0.95;
+    if (next !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      splitRatioRef.current = next;
+      setSplitRatio(next);
+      requestRenderRef.current();
+    }
+  };
 
   // Pointer drag look-around & wheel FOV zoom
   const draggingRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
@@ -934,24 +1036,23 @@ export default function Skybox3DViewport({
               After (Spherical Output)
             </div>
             <div
-              className="absolute inset-y-0 z-20 flex items-center"
+              role="slider"
+              tabIndex={0}
+              aria-label="Before and after split position"
+              aria-valuemin={5}
+              aria-valuemax={95}
+              aria-valuenow={Math.round(splitRatio * 100)}
+              data-split-handle="true"
+              onPointerDown={handleSplitPointerDown}
+              onPointerMove={handleSplitPointerMove}
+              onPointerUp={handleSplitPointerUp}
+              onPointerCancel={handleSplitPointerUp}
+              onKeyDown={handleSplitKeyDown}
+              className="absolute inset-y-0 -translate-x-1/2 w-8 z-20 flex items-center justify-center cursor-ew-resize touch-none group focus:outline-none"
               style={{ left: `${splitRatio * 100}%` }}
             >
-              <div className="w-0.5 h-full bg-white shadow" />
-              <input
-                type="range"
-                aria-label="Before and after split position"
-                min={5}
-                max={95}
-                value={Math.round(splitRatio * 100)}
-                data-split-handle="true"
-                onChange={(e) => setSplitRatio(Number(e.target.value) / 100)}
-                className="absolute -left-24 w-48 opacity-0 cursor-ew-resize h-full"
-              />
-              <div
-                data-split-handle="true"
-                className="pointer-events-none -ml-4 w-8 h-8 rounded-full bg-white border border-indigo-400 flex items-center justify-center text-[#4F6EF7] shadow-md"
-              >
+              <div className="w-0.5 h-full bg-white shadow-[0_0_6px_rgba(0,0,0,0.45)] pointer-events-none" />
+              <div className="absolute w-9 h-9 rounded-full bg-white border-2 border-[#4F6EF7] flex items-center justify-center text-[#4F6EF7] shadow-lg transition-transform group-hover:scale-105 group-active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-[#4F6EF7] group-focus-visible:ring-offset-2 pointer-events-none">
                 <SplitSquareHorizontal className="w-4 h-4" />
               </div>
             </div>
@@ -977,7 +1078,7 @@ export default function Skybox3DViewport({
         <div
           data-hud-bar="true"
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/95 border border-slate-200 shadow-md"
+          className="absolute bottom-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/95 border border-slate-200 shadow-md"
         >
           <div className="flex flex-wrap items-center gap-2">
             <button
