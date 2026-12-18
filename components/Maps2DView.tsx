@@ -235,7 +235,7 @@ export default function Maps2DView({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = '#0B0E14';
+    ctx.fillStyle = '#F1F5FB';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const tmp = document.createElement('canvas');
@@ -247,7 +247,7 @@ export default function Maps2DView({
       const x = pad + slot.col * (cellW + pad);
       const y = pad + slot.row * (cellH + pad);
 
-      ctx.fillStyle = selectedFace === face ? '#A5B4FC' : '#94A3B8';
+      ctx.fillStyle = selectedFace === face ? '#4F6EF7' : '#475569';
       ctx.font = '600 12px monospace';
       ctx.fillText(`${face} · ${ROBLOX_PROPERTY_MAP[face]}`, x, y + 15);
 
@@ -263,7 +263,7 @@ export default function Maps2DView({
       }
 
       ctx.strokeStyle =
-        selectedFace === face ? '#818CF8' : 'rgba(255, 255, 255, 0.16)';
+        selectedFace === face ? '#4F6EF7' : 'rgba(148, 163, 184, 0.45)';
       ctx.lineWidth = selectedFace === face ? 2.5 : 1;
       ctx.strokeRect(x + 0.5, y + labelH + 0.5, tileSize - 1, tileSize - 1);
     }
@@ -344,8 +344,8 @@ export default function Maps2DView({
 
   if (!master || !outputFaces) {
     return (
-      <div className="rounded-xl border border-white/10 bg-[#121722] p-8 text-center text-sm text-slate-400">
-        Convert or load a skybox to inspect the 2D equirectangular panorama, cubemap cross atlas, and individual faces.
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
+        Convert or load a skybox to inspect the 2D panorama, cubemap cross atlas, and individual faces.
       </div>
     );
   }
@@ -353,13 +353,13 @@ export default function Maps2DView({
   return (
     <div className="space-y-6">
       {/* 2D Equirectangular Master */}
-      <section className="rounded-xl border border-white/10 bg-[#121722] overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
+      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
           <div>
-            <h3 className="text-sm font-semibold text-white">
+            <h3 className="text-sm font-semibold text-slate-900">
               2D Equirectangular Spherical Master
             </h3>
-            <p className="text-xs text-slate-400 font-mono tabular-nums mt-0.5">
+            <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
               {master.width} × {master.height} · 2:1 Projection · Click anywhere on the map to look in 3D
             </p>
           </div>
@@ -368,10 +368,10 @@ export default function Maps2DView({
               type="button"
               onClick={() => setShowGrid((v) => !v)}
               aria-pressed={showGrid}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 showGrid
-                  ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40'
-                  : 'text-slate-300 border-white/10 hover:text-white'
+                  ? 'bg-indigo-50 text-[#4F6EF7] border-indigo-200'
+                  : 'text-slate-600 bg-white border-slate-200 hover:text-slate-900'
               }`}
             >
               <Grid className="w-3.5 h-3.5" />
@@ -381,23 +381,23 @@ export default function Maps2DView({
               type="button"
               onClick={() => setShowGuides((v) => !v)}
               aria-pressed={showGuides}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 showGuides
-                  ? 'bg-amber-500/15 text-amber-200 border-amber-400/40'
-                  : 'text-slate-300 border-white/10 hover:text-white'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'text-slate-600 bg-white border-slate-200 hover:text-slate-900'
               }`}
             >
               <Compass className="w-3.5 h-3.5" />
-              Equator & Seam
+              Equator &amp; Seam
             </button>
             <button
               type="button"
               onClick={() => setShowCaptureRegions((v) => !v)}
               aria-pressed={showCaptureRegions}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 showCaptureRegions
-                  ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40'
-                  : 'text-slate-300 border-white/10 hover:text-white'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'text-slate-600 bg-white border-slate-200 hover:text-slate-900'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -406,18 +406,18 @@ export default function Maps2DView({
             <button
               type="button"
               onClick={handleDownloadPanorama}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[#0B0E14] text-slate-200 border border-white/15 hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Download Panorama PNG
             </button>
           </div>
         </div>
-        <div className="p-4 bg-[#0B0E14]">
+        <div className="p-4 bg-[#F1F5FB]">
           <canvas
             ref={panoCanvasRef}
             onClick={handlePanoClick}
-            className="w-full h-auto rounded-lg border border-white/10 cursor-crosshair block"
+            className="w-full h-auto rounded-xl border border-slate-200 cursor-crosshair block shadow-xs"
             aria-label="Equirectangular 2:1 panorama map. Click to jump 3D preview direction."
           />
         </div>
@@ -426,11 +426,11 @@ export default function Maps2DView({
       {/* 2D Cubemap Cross + Face Detail Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left: Cubemap Cross Atlas */}
-        <section className="xl:col-span-7 rounded-xl border border-white/10 bg-[#121722] overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
+        <section className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-slate-200 bg-slate-50/70">
             <div>
-              <h3 className="text-sm font-semibold text-white">2D Cubemap Cross Atlas</h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h3 className="text-sm font-semibold text-slate-900">2D Cubemap Cross Atlas</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
                 Click any tile to inspect its pixels, orientation, and four joining edges
               </p>
             </div>
@@ -446,7 +446,7 @@ export default function Maps2DView({
                   setCrossLayout(lay);
                   setCrossPreset(pre);
                 }}
-                className="px-2.5 py-1.5 rounded-md bg-[#0B0E14] border border-white/15 text-xs text-slate-200 focus:outline-none focus:border-indigo-400"
+                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#4F6EF7]"
               >
                 <option value="4x3_horizontal:roblox_v7">4×3 Roblox Cross (F-L-B-R)</option>
                 <option value="4x3_horizontal:opengl_standard">4×3 Standard Cross (R-F-L-B)</option>
@@ -456,31 +456,31 @@ export default function Maps2DView({
               <button
                 type="button"
                 onClick={handleDownloadCross}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[#0B0E14] text-slate-200 border border-white/15 hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download Cross PNG
               </button>
             </div>
           </div>
-          <div className="p-4 bg-[#0B0E14] flex justify-center overflow-x-auto">
+          <div className="p-4 bg-[#F1F5FB] flex justify-center overflow-x-auto">
             <canvas
               ref={crossCanvasRef}
               onClick={handleCrossClick}
-              className="max-w-full h-auto cursor-pointer block"
+              className="max-w-full h-auto cursor-pointer block rounded-lg"
               aria-label="2D cubemap cross layout. Click a face tile to inspect it."
             />
           </div>
         </section>
 
         {/* Right: Face Detail Inspector */}
-        <section className="xl:col-span-5 rounded-xl border border-white/10 bg-[#121722] overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
+        <section className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 border-b border-slate-200 bg-slate-50/70">
             <div>
-              <h3 className="text-sm font-semibold text-white">
+              <h3 className="text-sm font-semibold text-slate-900">
                 Face Inspector · {selectedFace}
               </h3>
-              <p className="text-xs text-slate-400 font-mono mt-0.5">
+              <p className="text-xs text-slate-500 font-mono mt-0.5">
                 {ROBLOX_PROPERTY_MAP[selectedFace]} = {formatOutputFilename(filenamePrefix, selectedFace)} · {outputFaces[selectedFace].width}×{outputFaces[selectedFace].height}
               </p>
             </div>
@@ -490,10 +490,10 @@ export default function Maps2DView({
                   key={z}
                   type="button"
                   onClick={() => setInspectorZoom(z)}
-                  className={`px-2 py-1 rounded text-xs font-mono transition-colors ${
+                  className={`px-2 py-1 rounded-lg text-xs font-mono transition-colors ${
                     inspectorZoom === z
-                      ? 'bg-indigo-500 text-white'
-                      : 'bg-[#0B0E14] text-slate-300 border border-white/10 hover:text-white'
+                      ? 'bg-[#4F6EF7] text-white'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900'
                   }`}
                 >
                   {z}×
@@ -509,10 +509,10 @@ export default function Maps2DView({
                   key={face}
                   type="button"
                   onClick={() => setSelectedFace(face)}
-                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                     selectedFace === face
-                      ? 'bg-indigo-500 text-white'
-                      : 'bg-[#0B0E14] text-slate-300 border border-white/10 hover:text-white'
+                      ? 'bg-[#4F6EF7] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {face}
@@ -520,7 +520,7 @@ export default function Maps2DView({
               ))}
             </div>
 
-            <div className="w-full h-[270px] overflow-auto rounded-lg border border-white/10 bg-[#0B0E14] flex items-center justify-center p-2">
+            <div className="w-full h-[270px] overflow-auto rounded-xl border border-slate-200 bg-[#F1F5FB] flex items-center justify-center p-2">
               <canvas
                 ref={inspectorCanvasRef}
                 style={{
@@ -528,26 +528,26 @@ export default function Maps2DView({
                   height: `${inspectorZoom * 240}px`,
                   imageRendering: inspectorZoom >= 2 ? 'pixelated' : 'auto',
                 }}
-                className="rounded border border-white/10 shrink-0"
+                className="rounded-lg border border-slate-200 shrink-0"
               />
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-xs font-medium text-slate-300">Adjoining Edge Status</div>
+              <div className="text-xs font-semibold text-slate-700">Adjoining Edge Status</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {selectedJoins.map((join) => (
                   <div
                     key={join.id}
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#0B0E14] border border-white/10 text-xs"
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs"
                   >
-                    <span className="font-mono text-slate-300 truncate">{join.id}</span>
+                    <span className="font-mono text-slate-700 truncate">{join.id}</span>
                     <span
                       className={`font-mono tabular-nums ml-2 shrink-0 ${
                         join.maxChannelDiff === 0
-                          ? 'text-emerald-400'
+                          ? 'text-emerald-600 font-semibold'
                           : join.maxChannelDiff <= 4
-                          ? 'text-amber-300'
-                          : 'text-rose-400'
+                          ? 'text-amber-600 font-semibold'
+                          : 'text-rose-600 font-semibold'
                       }`}
                     >
                       Δ {join.maxChannelDiff}
@@ -561,7 +561,7 @@ export default function Maps2DView({
               <button
                 type="button"
                 onClick={() => handleDownloadSingleFace(selectedFace)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download {selectedFace} PNG
@@ -572,7 +572,7 @@ export default function Maps2DView({
                   const dir = FACE_DIRECTION_ANGLES[selectedFace];
                   onJumpToDirection(dir.yawDeg, dir.pitchDeg);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium bg-[#0B0E14] text-slate-200 border border-white/15 hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
               >
                 <Eye className="w-3.5 h-3.5" />
                 Focus {selectedFace} in 3D

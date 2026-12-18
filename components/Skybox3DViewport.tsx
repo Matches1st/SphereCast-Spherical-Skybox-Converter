@@ -41,6 +41,7 @@ interface Skybox3DViewportProps {
   outputFaces: CubemapFaces | null;
   master: RgbaImage | null;
   targetConvention: ConventionId;
+  angularWarpK: number;
   viewTargetRequest: { yawDeg: number; pitchDeg: number; nonce: number } | null;
   highlightedJoinId: string | null;
 }
@@ -87,7 +88,13 @@ function createEquirectTexture(img: RgbaImage): THREE.DataTexture {
   return tex;
 }
 
-function buildFaceQuadGeometry(face: FaceName, convention: ConventionId, radius = 10): THREE.BufferGeometry {
+function buildFaceQuadGeometry(
+  face: FaceName,
+  convention: ConventionId,
+  texW = 1024,
+  texH = 1024,
+  radius = 10
+): THREE.BufferGeometry {
   const b = CONVENTIONS[convention][face];
   // 4 corners in (u, v): TL(-1,1), TR(1,1), BL(-1,-1), BR(1,-1)
   const corners: [number, number][] = [
@@ -97,11 +104,16 @@ function buildFaceQuadGeometry(face: FaceName, convention: ConventionId, radius 
     [1, -1],
   ];
   const positions = new Float32Array(4 * 3);
+  // Align quad edges directly to corner texel centers so adjacent cube borders meet cleanly without crease
+  const u0 = 0.5 / Math.max(1, texW);
+  const u1 = (Math.max(1, texW) - 0.5) / Math.max(1, texW);
+  const v0 = 0.5 / Math.max(1, texH);
+  const v1 = (Math.max(1, texH) - 0.5) / Math.max(1, texH);
   const uvs = new Float32Array([
-    0, 0,
-    1, 0,
-    0, 1,
-    1, 1,
+    u0, v0,
+    u1, v0,
+    u0, v1,
+    u1, v1,
   ]);
 
   corners.forEach(([u, v], idx) => {
@@ -128,9 +140,11 @@ export default function Skybox3DViewport({
   outputFaces,
   master,
   targetConvention,
+  angularWarpK,
   viewTargetRequest,
   highlightedJoinId,
 }: Skybox3DViewportProps) {
+  const viewportFrameRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<Preview3DMode>('cube');
   const [showWireframe, setShowWireframe] = useState(false);
@@ -161,6 +175,7 @@ export default function Skybox3DViewport({
   const showLabelsRef = useRef(showLabels);
   const splitRatioRef = useRef(splitRatio);
   const highlightedJoinRef = useRef(highlightedJoinId);
+  const angularWarpKRef = useRef(angularWarpK);
 
   const camCurrentRef = useRef({ yawDeg: 0, pitchDeg: 4, fov: 75 });
   const camTargetRef = useRef({ yawDeg: 0, pitchDeg: 4, fov: 75 });
@@ -207,6 +222,11 @@ export default function Skybox3DViewport({
   }, [highlightedJoinId]);
 
   useEffect(() => {
+    angularWarpKRef.current = angularWarpK;
+    requestRenderRef.current();
+  }, [angularWarpK]);
+
+  useEffect(() => {
     dataRef.current = {
       sourceFaces,
       sourceTransforms,
@@ -228,6 +248,23 @@ export default function Skybox3DViewport({
     };
     requestRenderRef.current();
   }, [viewTargetRequest]);
+
+  // Native non-passive wheel listener so scrolling over the 3D viewport zooms FOV and NEVER scrolls the page
+  useEffect(() => {
+    const frameEl = viewportFrameRef.current;
+    if (!frameEl) return;
+    const handleNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const nextFov = Math.max(35, Math.min(110, camTargetRef.current.fov + e.deltaY * 0.04));
+      camTargetRef.current.fov = nextFov;
+      requestRenderRef.current();
+    };
+    frameEl.addEventListener('wheel', handleNativeWheel, { passive: false });
+    return () => {
+      frameEl.removeEventListener('wheel', handleNativeWheel);
+    };
+  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -279,23 +316,24 @@ export default function Skybox3DViewport({
 
     // Scene 1: Output Cube
     const cubeScene = new THREE.Scene();
-    cubeScene.background = new THREE.Color(0x0b0e14);
+    cubeScene.background = new THREE.Color(0x161b26);
     const outputCubeGroup = new THREE.Group();
     cubeScene.add(outputCubeGroup);
 
     // Scene 2: Source ("Before") Cube
     const beforeScene = new THREE.Scene();
-    beforeScene.background = new THREE.Color(0x0b0e14);
+    beforeScene.background = new THREE.Color(0x161b26);
     const beforeCubeGroup = new THREE.Group();
     beforeScene.add(beforeCubeGroup);
 
-    // Scene 3: Equirectangular Sphere
+    // Scene 3: Equirectangular Sphere (dense segments for smooth circular zenith)
     const sphereScene = new THREE.Scene();
-    sphereScene.background = new THREE.Color(0x0b0e14);
-    const sphereGeo = new THREE.SphereGeometry(12, 48, 32);
+    sphereScene.background = new THREE.Color(0x161b26);
+    const sphereGeo = new THREE.SphereGeometry(12, 96, 64);
     const sphereUniforms = {
       uEquirectMap: { value: null as THREE.DataTexture | null },
       uShowGrid: { value: 0.0 },
+      uAngularWarpK: { value: angularWarpKRef.current },
     };
     const sphereMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -311,24 +349,27 @@ export default function Skybox3DViewport({
       fragmentShader: `
         uniform sampler2D uEquirectMap;
         uniform float uShowGrid;
+        uniform float uAngularWarpK;
         varying vec3 vWorldPos;
         const float PI = 3.14159265359;
         void main() {
           vec3 d = normalize(vec3(-vWorldPos.x, vWorldPos.y, vWorldPos.z));
           float lambda = atan(d.x, d.z);
-          float phi = asin(clamp(d.y, -1.0, 1.0));
-          vec2 eqUv = vec2(lambda / (2.0 * PI) + 0.5, 0.5 - phi / PI);
+          float phiOut = asin(clamp(d.y, -1.0, 1.0));
+          float k = clamp(uAngularWarpK, -0.7, 0.7);
+          float phiSrc = clamp(phiOut + 0.5 * k * sin(2.0 * phiOut), -PI * 0.5, PI * 0.5);
+          vec2 eqUv = vec2(lambda / (2.0 * PI) + 0.5, 0.5 - phiSrc / PI);
           vec4 col = texture2D(uEquirectMap, eqUv);
           if (uShowGrid > 0.5) {
             float lonDeg = degrees(lambda);
-            float latDeg = degrees(phi);
-            float gx = abs(mod(lonDeg + 180.0, 30.0) - 15.0);
-            float gy = abs(mod(latDeg + 90.0, 30.0) - 15.0);
-            if (gx > 14.7 || gy > 14.7) {
-              col.rgb = mix(col.rgb, vec3(0.6, 0.68, 1.0), 0.35);
+            float latDeg = degrees(phiOut);
+            float gx = abs(mod(lonDeg + 180.0, 15.0) - 7.5);
+            float gy = abs(mod(latDeg + 90.0, 15.0) - 7.5);
+            if (gx > 7.18 || gy > 7.18) {
+              col.rgb = mix(col.rgb, vec3(0.78, 0.86, 1.0), 0.65);
             }
-            if (abs(latDeg) < 0.45) {
-              col.rgb = mix(col.rgb, vec3(0.95, 0.8, 0.35), 0.55);
+            if (abs(latDeg) < 0.7) {
+              col.rgb = mix(col.rgb, vec3(0.98, 0.82, 0.35), 0.75);
             }
           }
           gl_FragColor = vec4(col.rgb, 1.0);
@@ -338,15 +379,25 @@ export default function Skybox3DViewport({
     const sphereMesh = new THREE.Mesh(sphereGeo, sphereMat);
     sphereScene.add(sphereMesh);
 
-    // Wireframe & Seam highlight lines (added to both cubeScene and sphereScene via clones)
-    const buildEdgeLines = (parentScene: THREE.Scene) => {
+    // Wireframe & Seam highlight lines (cube straight edges + subdivided spherical seam arcs)
+    const buildEdgeLines = (parentScene: THREE.Scene, spherical = false) => {
       const group = new THREE.Group();
       const lines: { line: THREE.Line; joinIds: string[]; mat: THREE.LineBasicMaterial }[] = [];
+      const radius = spherical ? 11.7 : 9.85;
+      const segs = spherical ? 24 : 1;
       for (const [x0, y0, z0, x1, y1, z1, joinIds] of CUBE_EDGES) {
-        const g = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(-x0 * 9.85, y0 * 9.85, z0 * 9.85),
-          new THREE.Vector3(-x1 * 9.85, y1 * 9.85, z1 * 9.85),
-        ]);
+        const pts: THREE.Vector3[] = [];
+        for (let s = 0; s <= segs; s++) {
+          const t = s / segs;
+          const x = x0 + (x1 - x0) * t;
+          const y = y0 + (y1 - y0) * t;
+          const z = z0 + (z1 - z0) * t;
+          const v = new THREE.Vector3(-x, y, z);
+          if (spherical) v.normalize().multiplyScalar(radius);
+          else v.multiplyScalar(radius);
+          pts.push(v);
+        }
+        const g = new THREE.BufferGeometry().setFromPoints(pts);
         const mat = new THREE.LineBasicMaterial({
           color: 0x818cf8,
           transparent: true,
@@ -360,8 +411,9 @@ export default function Skybox3DViewport({
       return { group, lines };
     };
 
-    const cubeWireOverlay = buildEdgeLines(cubeScene);
-    const beforeWireOverlay = buildEdgeLines(beforeScene);
+    const cubeWireOverlay = buildEdgeLines(cubeScene, false);
+    const beforeWireOverlay = buildEdgeLines(beforeScene, false);
+    const sphereWireOverlay = buildEdgeLines(sphereScene, true);
 
     // Track disposable meshes/textures
     const outputTextures: THREE.DataTexture[] = [];
@@ -396,7 +448,7 @@ export default function Skybox3DViewport({
         const img = transforms ? transformFaceImage(raw, transforms[face]) : raw;
         const tex = createDataTexture(img);
         texList.push(tex);
-        const geo = buildFaceQuadGeometry(face, convention, 10);
+        const geo = buildFaceQuadGeometry(face, convention, img.width, img.height, 10);
         const mat = new THREE.MeshBasicMaterial({
           map: tex,
           side: THREE.DoubleSide,
@@ -438,24 +490,27 @@ export default function Skybox3DViewport({
       const wf = showWireframeRef.current;
       const sm = showSeamsRef.current;
       const activeJoin = highlightedJoinRef.current;
-      const visible = wf || sm || Boolean(activeJoin);
+      const showCubeOverlay = wf || sm || Boolean(activeJoin);
+      const showSphereOverlay = wf || sm || Boolean(activeJoin);
 
-      cubeWireOverlay.group.visible = visible;
-      beforeWireOverlay.group.visible = visible;
+      cubeWireOverlay.group.visible = showCubeOverlay;
+      beforeWireOverlay.group.visible = showCubeOverlay;
+      sphereWireOverlay.group.visible = showSphereOverlay;
       sphereUniforms.uShowGrid.value = wf ? 1.0 : 0.0;
+      sphereUniforms.uAngularWarpK.value = angularWarpKRef.current;
 
-      for (const overlay of [cubeWireOverlay, beforeWireOverlay]) {
+      for (const overlay of [cubeWireOverlay, beforeWireOverlay, sphereWireOverlay]) {
         for (const item of overlay.lines) {
           const isHighlighted = activeJoin ? item.joinIds.includes(activeJoin) : false;
           if (isHighlighted) {
             item.mat.color.setHex(0xf59e0b);
             item.mat.opacity = 1.0;
           } else if (sm) {
-            item.mat.color.setHex(0x34d399);
-            item.mat.opacity = 0.85;
+            item.mat.color.setHex(0x10b981);
+            item.mat.opacity = 0.9;
           } else {
-            item.mat.color.setHex(0x818cf8);
-            item.mat.opacity = 0.45;
+            item.mat.color.setHex(0x6366f1);
+            item.mat.opacity = 0.5;
           }
         }
       }
@@ -601,6 +656,7 @@ export default function Skybox3DViewport({
         renderer.setViewport(0, 0, halfW, height);
         renderer.setScissor(0, 0, halfW, height);
         renderer.render(cubeScene, camera);
+        computeLabelPositions(halfW, height);
 
         renderer.setViewport(halfW, 0, width - halfW, height);
         renderer.setScissor(halfW, 0, width - halfW, height);
@@ -619,6 +675,7 @@ export default function Skybox3DViewport({
         renderer.setViewport(0, 0, width, height);
         renderer.setScissor(splitX, 0, width - splitX, height);
         renderer.render(cubeScene, camera);
+        computeLabelPositions(width, height);
       }
 
       if (now - lastHudSync > 90 || !animating) {
@@ -684,7 +741,10 @@ export default function Skybox3DViewport({
   });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).dataset.splitHandle) return;
+    const target = e.target as HTMLElement | null;
+    if (!target || target.closest('button, input, select, a, [data-split-handle], [data-hud-bar]')) {
+      return;
+    }
     draggingRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -715,13 +775,6 @@ export default function Skybox3DViewport({
     } catch {
       // ignore
     }
-  };
-
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const nextFov = Math.max(35, Math.min(110, camTargetRef.current.fov + e.deltaY * 0.04));
-    camTargetRef.current.fov = nextFov;
-    requestRenderRef.current();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -756,11 +809,11 @@ export default function Skybox3DViewport({
   return (
     <section
       aria-label="Interactive 3D Skybox Viewport"
-      className="rounded-xl border border-white/10 bg-[#121722] overflow-hidden"
+      className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden"
     >
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#0B0E14] border border-white/10 max-w-full">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50/70">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 max-w-full">
           {(
             [
               ['cube', '3D Cube'],
@@ -773,10 +826,10 @@ export default function Skybox3DViewport({
               key={id}
               type="button"
               onClick={() => setMode(id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7] ${
                 mode === id
-                  ? 'bg-indigo-500 text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  ? 'bg-[#4F6EF7] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
               }`}
             >
               {label}
@@ -789,7 +842,7 @@ export default function Skybox3DViewport({
           <button
             type="button"
             onClick={() => jumpPreset(0, 89.5)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 hover:bg-indigo-500/30 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-[#4F6EF7] border border-indigo-200 hover:bg-indigo-100 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
           >
             <ArrowUp className="w-3.5 h-3.5" />
             Look Straight Up (Zenith)
@@ -807,7 +860,7 @@ export default function Skybox3DViewport({
               key={label}
               type="button"
               onClick={() => jumpPreset(y, p)}
-              className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-300 bg-[#0B0E14] border border-white/10 hover:text-white hover:border-white/20 transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
             >
               {label}
             </button>
@@ -817,26 +870,28 @@ export default function Skybox3DViewport({
 
       {/* Interactive 3D Canvas Frame */}
       <div
-        className="relative w-full h-[460px] sm:h-[520px] bg-[#0B0E14] select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        ref={viewportFrameRef}
+        className="relative w-full h-[460px] sm:h-[520px] bg-[#161B26] select-none overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
         tabIndex={0}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onWheel={handleWheel}
         onKeyDown={handleKeyDown}
         data-testid="skybox-3d-viewport"
         data-view-mode={mode}
         data-yaw={cameraHud.yawDeg}
         data-pitch={cameraHud.pitchDeg}
+        data-fov={cameraHud.fov}
+        data-warp={angularWarpK}
       >
         <div
           ref={mountRef}
-          className="w-full h-full cursor-grab active:cursor-grabbing"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          className="w-full h-full cursor-grab active:cursor-grabbing touch-none"
           data-testid="skybox-3d-canvas"
         />
 
-        {/* Semantic 3D Face Labels Overlay (non-blur opaque badges for software WebGL safety) */}
-        {showLabels && (mode === 'cube' || mode === 'sphere') && hasContent && (
+        {/* Semantic 3D Face Labels Overlay (works in all 4 modes; opaque styling for WebGL safety) */}
+        {showLabels && hasContent && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
             {FACE_ORDER.map((face) => {
               const pos = labelPositions[face];
@@ -847,7 +902,7 @@ export default function Skybox3DViewport({
                   style={{
                     transform: `translate(${Math.round(pos.x)}px, ${Math.round(pos.y)}px) translate(-50%, -50%)`,
                   }}
-                  className="absolute top-0 left-0 px-2 py-0.5 rounded bg-[#0B0E14]/90 border border-white/15 text-[11px] font-mono font-medium text-slate-200 tracking-wide"
+                  className="absolute top-0 left-0 px-2 py-0.5 rounded-md bg-white/95 border border-slate-200 text-[11px] font-mono font-semibold text-slate-800 shadow-sm tracking-wide"
                 >
                   {face}
                 </div>
@@ -859,30 +914,30 @@ export default function Skybox3DViewport({
         {/* Compare Split Labels */}
         {mode === 'compare_split' && hasContent && (
           <>
-            <div className="pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded bg-[#0B0E14]/90 border border-white/15 text-xs font-medium text-slate-200">
+            <div className="pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-white/95 border border-slate-200 text-xs font-semibold text-slate-800 shadow-sm">
               3D Cube (6 Output PNGs)
             </div>
-            <div className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1 rounded bg-[#0B0E14]/90 border border-white/15 text-xs font-medium text-slate-200">
+            <div className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-white/95 border border-slate-200 text-xs font-semibold text-slate-800 shadow-sm">
               3D Sphere (2:1 Master)
             </div>
-            <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-white/30 z-10" />
+            <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-white/70 z-10" />
           </>
         )}
 
         {/* Before / After Wipe Slider */}
         {mode === 'before_after' && hasContent && (
           <>
-            <div className="pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded bg-[#0B0E14]/90 border border-white/15 text-xs font-medium text-amber-200">
+            <div className="pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-white/95 border border-amber-200 text-xs font-semibold text-amber-800 shadow-sm">
               Before (Original Source)
             </div>
-            <div className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1 rounded bg-[#0B0E14]/90 border border-white/15 text-xs font-medium text-emerald-200">
+            <div className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-white/95 border border-emerald-200 text-xs font-semibold text-emerald-800 shadow-sm">
               After (Spherical Output)
             </div>
             <div
               className="absolute inset-y-0 z-20 flex items-center"
               style={{ left: `${splitRatio * 100}%` }}
             >
-              <div className="w-0.5 h-full bg-indigo-400" />
+              <div className="w-0.5 h-full bg-white shadow" />
               <input
                 type="range"
                 aria-label="Before and after split position"
@@ -895,7 +950,7 @@ export default function Skybox3DViewport({
               />
               <div
                 data-split-handle="true"
-                className="pointer-events-none -ml-4 w-8 h-8 rounded-full bg-[#121722] border border-indigo-400 flex items-center justify-center text-indigo-300 shadow"
+                className="pointer-events-none -ml-4 w-8 h-8 rounded-full bg-white border border-indigo-400 flex items-center justify-center text-[#4F6EF7] shadow-md"
               >
                 <SplitSquareHorizontal className="w-4 h-4" />
               </div>
@@ -905,30 +960,34 @@ export default function Skybox3DViewport({
 
         {/* Empty / WebGL Context Lost State */}
         {(!hasContent || contextLost) && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#0B0E14]/95 text-center px-6">
-            <Compass className="w-8 h-8 text-indigo-400 mb-3" />
-            <p className="text-sm font-medium text-white">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#F1F5FB] text-center px-6">
+            <Compass className="w-9 h-9 text-[#4F6EF7] mb-3" />
+            <p className="text-sm font-semibold text-slate-800">
               {contextLost
                 ? 'WebGL preview paused — restoring graphics context...'
-                : 'Load a sample or upload a skybox to inspect the 3D directional environment'}
+                : 'Load a sample or add your skybox images to explore the 3D view'}
             </p>
-            <p className="text-xs text-slate-400 mt-1">
-              Drag to look around, scroll to adjust field of view, or inspect zenith and horizon seams.
+            <p className="text-xs text-slate-500 mt-1 max-w-md">
+              Drag to look around, use your mouse wheel to zoom in and out without scrolling the page, or click Look Straight Up to check the sky dome.
             </p>
           </div>
         )}
 
-        {/* Bottom HUD Bar (Opaque rgba to avoid backdrop-filter software-WebGL stalls) */}
-        <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#121722]/95 border border-white/10">
+        {/* Bottom HUD Bar (Opaque rgba — never backdrop-blur — for smooth WebGL) */}
+        <div
+          data-hud-bar="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/95 border border-slate-200 shadow-md"
+        >
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setShowWireframe((v) => !v)}
               aria-pressed={showWireframe}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7] ${
                 showWireframe
-                  ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/40'
-                  : 'text-slate-300 hover:text-white border border-white/10'
+                  ? 'bg-indigo-50 text-[#4F6EF7] border border-indigo-300'
+                  : 'text-slate-600 hover:text-slate-900 bg-slate-50 border border-slate-200 hover:border-slate-300'
               }`}
             >
               <Grid3X3 className="w-3.5 h-3.5" />
@@ -938,10 +997,10 @@ export default function Skybox3DViewport({
               type="button"
               onClick={() => setShowSeams((v) => !v)}
               aria-pressed={showSeams}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7] ${
                 showSeams
-                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
-                  : 'text-slate-300 hover:text-white border border-white/10'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
+                  : 'text-slate-600 hover:text-slate-900 bg-slate-50 border border-slate-200 hover:border-slate-300'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -951,10 +1010,10 @@ export default function Skybox3DViewport({
               type="button"
               onClick={() => setShowLabels((v) => !v)}
               aria-pressed={showLabels}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7] ${
                 showLabels
-                  ? 'bg-white/10 text-white border border-white/20'
-                  : 'text-slate-300 hover:text-white border border-white/10'
+                  ? 'bg-slate-900 text-white border border-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 bg-slate-50 border border-slate-200 hover:border-slate-300'
               }`}
             >
               <Tag className="w-3.5 h-3.5" />
@@ -962,10 +1021,10 @@ export default function Skybox3DViewport({
             </button>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-300">
-            <span className="hidden sm:inline-flex items-center gap-1 text-slate-400">
+          <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-600">
+            <span className="hidden sm:inline-flex items-center gap-1 text-slate-400 font-sans">
               <Move className="w-3.5 h-3.5" />
-              Drag / Arrows
+              Drag · Wheel zooms view
             </span>
             <span>Yaw {cameraHud.yawDeg}°</span>
             <span>Pitch {cameraHud.pitchDeg}°</span>
@@ -974,7 +1033,7 @@ export default function Skybox3DViewport({
                 type="button"
                 aria-label="Zoom in (narrow FOV)"
                 onClick={() => adjustFov(-10)}
-                className="p-1 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+                className="p-1 rounded-md hover:bg-slate-100 text-slate-600 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
@@ -983,7 +1042,7 @@ export default function Skybox3DViewport({
                 type="button"
                 aria-label="Zoom out (widen FOV)"
                 onClick={() => adjustFov(10)}
-                className="p-1 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+                className="p-1 rounded-md hover:bg-slate-100 text-slate-600 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -994,7 +1053,7 @@ export default function Skybox3DViewport({
                   camTargetRef.current = { yawDeg: 0, pitchDeg: 4, fov: 75 };
                   requestRenderRef.current();
                 }}
-                className="p-1 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+                className="p-1 rounded-md hover:bg-slate-100 text-slate-600 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -1004,15 +1063,15 @@ export default function Skybox3DViewport({
       </div>
 
       {/* Honest Simulation Notice */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-white/10 bg-[#0E131D] text-xs text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-200 bg-slate-50 text-xs text-slate-600">
         <span className="inline-flex items-center gap-1.5">
-          <Eye className="w-3.5 h-3.5 text-slate-400" />
-          Simulated directional preview — both Cube and Sphere sample the exact same direction rays. Import the exported PNGs into a Roblox Studio Sky object for final in-engine lighting verification.
+          <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          Simulated directional preview — both Cube and Sphere sample the same direction rays. Import the exported PNGs into Roblox Studio for final lighting verification.
         </span>
         {mode === 'before_after' && (
-          <span className="inline-flex items-center gap-1 text-slate-300">
+          <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
             <Maximize2 className="w-3.5 h-3.5" />
-            Drag slider handle to compare source vs. spherical output
+            Drag slider handle to compare before vs. after
           </span>
         )}
       </div>

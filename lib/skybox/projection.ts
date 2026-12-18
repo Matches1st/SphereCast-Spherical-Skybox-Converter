@@ -342,8 +342,8 @@ function sampleCubemapDirection(
     const s0 = clamp((u + 1) * 0.5, 0, 1);
     const t0 = clamp((1 - v) * 0.5, 0, 1);
     const { s, t } = applyFaceTransformST(s0, t0, transforms[face]);
-    const px = s * img.width - 0.5;
-    const py = t * img.height - 0.5;
+    const px = s * Math.max(0, img.width - 1);
+    const py = t * Math.max(0, img.height - 1);
     sampleClampedBilinear(img.data, img.width, img.height, px, py, outRgba);
     return;
   }
@@ -374,8 +374,8 @@ function sampleCubemapDirection(
     const s0 = clamp((clamp(u, -1, 1) + 1) * 0.5, 0, 1);
     const t0 = clamp((1 - clamp(v, -1, 1)) * 0.5, 0, 1);
     const { s, t } = applyFaceTransformST(s0, t0, transforms[face]);
-    const px = s * img.width - 0.5;
-    const py = t * img.height - 0.5;
+    const px = s * Math.max(0, img.width - 1);
+    const py = t * Math.max(0, img.height - 1);
     sampleClampedBilinear(img.data, img.width, img.height, px, py, scratchRgba);
 
     accR += scratchRgba[0] * w;
@@ -398,7 +398,14 @@ function sampleCubemapDirection(
     const s0 = clamp((u + 1) * 0.5, 0, 1);
     const t0 = clamp((1 - v) * 0.5, 0, 1);
     const { s, t } = applyFaceTransformST(s0, t0, transforms[face]);
-    sampleClampedBilinear(img.data, img.width, img.height, s * img.width - 0.5, t * img.height - 0.5, outRgba);
+    sampleClampedBilinear(
+      img.data,
+      img.width,
+      img.height,
+      s * Math.max(0, img.width - 1),
+      t * Math.max(0, img.height - 1),
+      outRgba
+    );
   }
 }
 
@@ -602,9 +609,9 @@ export function equirectangularToCubemap(
   const [bgR, bgG, bgB] = parseHexColor(flattenColor);
   const rgba: [number, number, number, number] = [0, 0, 0, 255];
 
-  const subOffsets = quality === 'supersampled' ? [-0.25, 0.25] : [0];
-  const subCount = subOffsets.length * subOffsets.length;
-  const invSub = 1 / subCount;
+  const denomSize = Math.max(1, faceSize - 1);
+  const subOffsetsBase = quality === 'supersampled' ? [-0.25, 0.25] : [0];
+  const singleOffset = [0];
 
   const result = {} as CubemapFaces;
 
@@ -621,16 +628,23 @@ export function equirectangularToCubemap(
         onProgress((fIdx + j / faceSize) / 6);
       }
 
+      const isBorderY = j === 0 || j === faceSize - 1;
+
       for (let i = 0; i < faceSize; i++) {
+        const isBorder = isBorderY || i === 0 || i === faceSize - 1;
+        // Border pixels evaluate exact endpoint rays (u/v = ±1) so adjoining cube edges match bit-for-bit
+        const subOffsets = isBorder ? singleOffset : subOffsetsBase;
+        const invSub = 1 / (subOffsets.length * subOffsets.length);
+
         let rSum = 0;
         let gSum = 0;
         let bSum = 0;
         let aSum = 0;
 
         for (let sy = 0; sy < subOffsets.length; sy++) {
-          const v = 1 - (2 * (j + 0.5 + subOffsets[sy])) / faceSize;
+          const v = faceSize > 1 ? 1 - (2 * (j + subOffsets[sy])) / denomSize : 0;
           for (let sx = 0; sx < subOffsets.length; sx++) {
-            const u = (2 * (i + 0.5 + subOffsets[sx])) / faceSize - 1;
+            const u = faceSize > 1 ? (2 * (i + subOffsets[sx])) / denomSize - 1 : 0;
 
             const rx = b.fx + u * b.rx + v * b.ux;
             const ry = b.fy + u * b.ry + v * b.uy;
@@ -884,7 +898,11 @@ export function convertCubemapPipeline(
   outputFaces: CubemapFaces;
   seamReport: SeamReport;
 } {
-  const masterHeight = clamp(Math.max(sourceFaces.FRONT.height, settings.faceSize), 512, 2048);
+  const baseH = Math.max(sourceFaces.FRONT.height, settings.faceSize);
+  const masterHeight =
+    settings.quality === 'supersampled'
+      ? clamp(baseH * 2, 1024, 4096)
+      : clamp(baseH, 512, 2048);
   const masterWidth = masterHeight * 2;
 
   const master = cubemapToEquirectangular(sourceFaces, masterWidth, masterHeight, {

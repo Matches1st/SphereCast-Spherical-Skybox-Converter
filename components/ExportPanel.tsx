@@ -85,7 +85,7 @@ export default function ExportPanel({
     return (
       <section
         id="export"
-        className="rounded-xl border border-white/10 bg-[#121722] p-8 text-center text-sm text-slate-400"
+        className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm"
       >
         Convert or load a skybox to export the six standalone Roblox PNGs and ZIP archive.
       </section>
@@ -96,16 +96,16 @@ export default function ExportPanel({
     <section
       id="export"
       aria-label="Roblox Skybox Export"
-      className="rounded-xl border border-white/10 bg-[#121722] overflow-hidden"
+      className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden"
     >
       {/* Header + Primary ZIP Download */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 border-b border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
         <div>
-          <h2 className="text-base font-semibold text-white">
-            4. Export Six Standard Roblox PNGs
+          <h2 className="font-display text-base font-semibold text-slate-900">
+            4. Download Your 6 Roblox PNGs
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Complete {settings.faceSize}×{settings.faceSize} square perspective captures — no scripts, MeshParts, or plugins required in Roblox Studio.
+          <p className="text-xs text-slate-500 mt-0.5">
+            Ready-to-upload {settings.faceSize}×{settings.faceSize} square textures — no scripts, meshes, or plugins needed in Roblox Studio.
           </p>
         </div>
 
@@ -113,7 +113,7 @@ export default function ExportPanel({
           type="button"
           onClick={handleDownloadZip}
           disabled={downloadingZip || !seamReport}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold bg-indigo-500 text-white hover:bg-indigo-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 shadow-xs"
         >
           <Archive className="w-4 h-4" />
           {downloadingZip ? 'Packaging ZIP...' : 'Download All as ZIP'}
@@ -121,7 +121,7 @@ export default function ExportPanel({
       </div>
 
       <div className="p-5 space-y-6">
-        {/* 6 Individual Face Cards (Mandatory individual PNG download buttons) */}
+        {/* 6 Individual Face Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           {FACE_ORDER.map((face) => {
             const filename = formatOutputFilename(settings.filenamePrefix, face);
@@ -129,16 +129,16 @@ export default function ExportPanel({
             return (
               <div
                 key={face}
-                className="rounded-lg bg-[#0B0E14] border border-white/10 p-3 flex flex-col gap-2.5"
+                className="rounded-2xl bg-slate-50/70 border border-slate-200 p-3 flex flex-col gap-2.5"
               >
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-white">{face}</span>
-                  <span className="font-mono text-[11px] text-indigo-300">
+                  <span className="font-semibold text-slate-900">{face}</span>
+                  <span className="font-mono text-[11px] text-[#4F6EF7]">
                     {ROBLOX_PROPERTY_MAP[face]}
                   </span>
                 </div>
 
-                <div className="aspect-square rounded overflow-hidden border border-white/10 bg-[#121722]">
+                <div className="aspect-square rounded-xl overflow-hidden border border-slate-200 bg-white">
                   <img
                     src={previews[face]}
                     alt={`Converted ${face} output`}
@@ -146,7 +146,7 @@ export default function ExportPanel({
                   />
                 </div>
 
-                <div className="text-[11px] font-mono text-slate-400 truncate" title={filename}>
+                <div className="text-[11px] font-mono text-slate-700 truncate" title={filename}>
                   {filename}
                 </div>
                 <div className="text-[11px] font-mono tabular-nums text-slate-500">
@@ -156,7 +156,7 @@ export default function ExportPanel({
                 <button
                   type="button"
                   onClick={() => handleDownloadFace(face)}
-                  className="mt-auto w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md text-xs font-medium bg-[#181E2C] text-white border border-white/10 hover:border-indigo-400/60 hover:bg-indigo-500/20 transition-colors whitespace-nowrap"
+                  className="mt-auto w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium bg-white text-slate-800 border border-slate-200 hover:border-[#4F6EF7] hover:text-[#4F6EF7] transition-colors whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download PNG
@@ -168,19 +168,19 @@ export default function ExportPanel({
 
         {/* Bottom Split: Roblox Property Map + Optional Outputs */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-7 rounded-lg bg-[#0B0E14] border border-white/10 p-4 flex flex-col justify-between gap-3">
+          <div className="lg:col-span-7 rounded-2xl bg-slate-50/70 border border-slate-200 p-4 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-white">
+              <div className="text-xs font-semibold text-slate-900">
                 Roblox Sky Property Mapping
               </div>
               <button
                 type="button"
                 onClick={handleCopyMap}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-[#121722] text-slate-200 border border-white/15 hover:border-white/30 transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 transition-colors"
               >
                 {copiedMap ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
                     Copied
                   </>
                 ) : (
@@ -191,24 +191,24 @@ export default function ExportPanel({
                 )}
               </button>
             </div>
-            <pre className="text-xs font-mono text-slate-300 leading-relaxed overflow-x-auto">
+            <pre className="text-xs font-mono text-slate-700 leading-relaxed overflow-x-auto bg-white p-3 rounded-xl border border-slate-200">
               {robloxPropertyText}
             </pre>
-            <div className="flex items-start gap-2 text-[11px] text-slate-400">
+            <div className="flex items-start gap-2 text-[11px] text-slate-500">
               <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
               <span>
-                Import the six PNGs into Roblox Studio Asset Manager and paste their asset IDs into the matching Sky object properties. This app only generates local PNG files and never uploads to Roblox.
+                Import these six PNG files into Roblox Studio Asset Manager and paste their asset IDs into the matching Sky properties. Files are generated locally on your computer.
               </span>
             </div>
           </div>
 
-          <div className="lg:col-span-5 rounded-lg bg-[#0B0E14] border border-white/10 p-4 flex flex-col justify-between gap-3">
+          <div className="lg:col-span-5 rounded-2xl bg-slate-50/70 border border-slate-200 p-4 flex flex-col justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold text-white">
-                Optional Master & Diagnostic Downloads
+              <div className="text-xs font-semibold text-slate-900">
+                Optional Master &amp; Report Downloads
               </div>
-              <p className="text-xs text-slate-400 mt-1">
-                Also included in the ZIP archive alongside README.txt and SEAM_CHECK.txt.
+              <p className="text-xs text-slate-500 mt-1">
+                Also included inside the ZIP archive alongside README.txt and SEAM_CHECK.txt.
               </p>
             </div>
 
@@ -226,13 +226,13 @@ export default function ExportPanel({
                     `${clean}_Spherical_Master_${master.width}x${master.height}.png`
                   );
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-[#121722] border border-white/10 hover:border-white/25 text-xs text-slate-200 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs text-slate-800 transition-colors"
               >
-                <span className="inline-flex items-center gap-2">
-                  <Globe className="w-3.5 h-3.5 text-indigo-400" />
-                  Equirectangular Spherical Master
+                <span className="inline-flex items-center gap-2 font-medium">
+                  <Globe className="w-3.5 h-3.5 text-[#4F6EF7]" />
+                  2:1 Spherical Panorama Master
                 </span>
-                <span className="font-mono text-slate-400">
+                <span className="font-mono text-slate-500">
                   {master ? `${master.width}×${master.height}` : ''}
                 </span>
               </button>
@@ -250,13 +250,13 @@ export default function ExportPanel({
                     settings.filenamePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
                   triggerBlobDownload(blob, `${clean}_Cubemap_Cross.png`);
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-[#121722] border border-white/10 hover:border-white/25 text-xs text-slate-200 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs text-slate-800 transition-colors"
               >
-                <span className="inline-flex items-center gap-2">
-                  <Grid2X2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="inline-flex items-center gap-2 font-medium">
+                  <Grid2X2 className="w-3.5 h-3.5 text-emerald-600" />
                   2D Cubemap Cross Preview
                 </span>
-                <span className="font-mono text-slate-400">4×3 PNG</span>
+                <span className="font-mono text-slate-500">4×3 PNG</span>
               </button>
 
               <button
@@ -272,13 +272,13 @@ export default function ExportPanel({
                     'application/json'
                   );
                 }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-[#121722] border border-white/10 hover:border-white/25 text-xs text-slate-200 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs text-slate-800 transition-colors"
               >
-                <span className="inline-flex items-center gap-2">
-                  <FileText className="w-3.5 h-3.5 text-amber-400" />
+                <span className="inline-flex items-center gap-2 font-medium">
+                  <FileText className="w-3.5 h-3.5 text-amber-600" />
                   12-Edge Seam Verification Report
                 </span>
-                <span className="font-mono text-slate-400">JSON / TXT</span>
+                <span className="font-mono text-slate-500">JSON / TXT</span>
               </button>
             </div>
           </div>

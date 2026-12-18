@@ -314,6 +314,60 @@ export function validateSourceFaces(
   return warnings;
 }
 
+export interface OutputMemoryAssessment {
+  level: 'normal' | 'elevated' | 'high';
+  masterWidth: number;
+  masterHeight: number;
+  estimatedMb: number;
+  warning: string | null;
+}
+
+/**
+ * Estimate client-side RGBA buffer working memory for the selected output resolution and quality.
+ */
+export function assessOutputMemoryRisk(
+  faceSize: number,
+  quality: 'bilinear' | 'supersampled',
+  maxSourceDim = faceSize
+): OutputMemoryAssessment {
+  const baseH = Math.max(maxSourceDim, faceSize);
+  const masterHeight =
+    quality === 'supersampled'
+      ? Math.min(4096, Math.max(1024, baseH * 2))
+      : Math.min(2048, Math.max(512, baseH));
+  const masterWidth = masterHeight * 2;
+
+  const masterBytes = masterWidth * masterHeight * 4;
+  const facesBytes = 6 * faceSize * faceSize * 4;
+  const estimatedMb = Math.round((masterBytes + facesBytes) / (1024 * 1024));
+
+  if (faceSize >= 4096 && quality === 'supersampled') {
+    return {
+      level: 'high',
+      masterWidth,
+      masterHeight,
+      estimatedMb,
+      warning: `High memory workload (~${estimatedMb} MB RGBA buffers: ${masterWidth}×${masterHeight} master + six ${faceSize}×${faceSize} 4× supersampled faces). This may run slowly or exhaust browser memory on phones or low-RAM tabs.`,
+    };
+  }
+  if (faceSize >= 4096 || (faceSize >= 2048 && quality === 'supersampled')) {
+    return {
+      level: 'elevated',
+      masterWidth,
+      masterHeight,
+      estimatedMb,
+      warning: `Elevated memory preset (~${estimatedMb} MB RGBA working set). Keep other heavy browser tabs closed during export.`,
+    };
+  }
+  return {
+    level: 'normal',
+    masterWidth,
+    masterHeight,
+    estimatedMb,
+    warning: null,
+  };
+}
+
 export function formatOutputFilename(prefix: string, face: FaceName): string {
   const clean = prefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
   return `${clean}_${face}.png`;
@@ -372,13 +426,12 @@ CONVERSION DETAILS
 - Angular latitude warp k: ${settings.angularWarpK.toFixed(2)}
 - All 6 faces are full square perspective captures (no circular masking or empty corners).
 
-SEAM VALIDATION
+BOUNDARY PIXEL CHECK (12 FACE JOINS)
 - Edge pairs checked: ${report.edgePairsChecked}
 - Maximum RGB channel difference: ${report.maxChannelDifference}
-- Mismatched edge pixels total: ${report.mismatchedPixelsTotal}
+- Mismatched boundary pixels total: ${report.mismatchedPixelsTotal}
 
 NOTE
-In-browser 3D previews are simulated directional renders. Always import the six PNGs into
-a Roblox Studio Sky object to verify final appearance under your place's lighting and atmosphere.
+A 0-delta boundary result verifies exact RGB agreement along touching image borders, not a guarantee of invisible seams in every engine context. Texture filtering, interior sky gradients, and lighting/Atmosphere settings in Roblox Studio can still affect perceived continuity. Always inspect in Roblox Studio for final verification.
 `;
 }

@@ -67,7 +67,7 @@ export default function SeamDiagnostics({
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = '#0B0E14';
+    ctx.fillStyle = '#F1F5FB';
     ctx.fillRect(0, 0, displayW, totalH);
 
     // Paint 1px-tall strips and stretch vertically cleanly
@@ -98,13 +98,13 @@ export default function SeamDiagnostics({
       const intensity = Math.min(255, d * amplification);
       const idx = k * 4;
       if (d === 0) {
-        heatPixels[idx] = 16;
-        heatPixels[idx + 1] = 44;
-        heatPixels[idx + 2] = 36;
+        heatPixels[idx] = 209;
+        heatPixels[idx + 1] = 250;
+        heatPixels[idx + 2] = 229;
       } else if (intensity < 128) {
         heatPixels[idx] = Math.round(intensity * 1.9);
         heatPixels[idx + 1] = 180;
-        heatPixels[idx + 2] = 40;
+        heatPixels[idx + 2] = 60;
       } else {
         heatPixels[idx] = 244;
         heatPixels[idx + 1] = Math.max(30, 255 - intensity);
@@ -118,8 +118,8 @@ export default function SeamDiagnostics({
 
   if (!seamReport) {
     return (
-      <div className="rounded-xl border border-white/10 bg-[#121722] p-8 text-center text-sm text-slate-400">
-        Convert or load a skybox to run the 12-edge Roblox cubemap seam verification.
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
+        Convert or load a skybox to run the 12-edge seam smoothness check.
       </div>
     );
   }
@@ -132,21 +132,21 @@ export default function SeamDiagnostics({
   const overallPass = seamReport.maxChannelDifference <= 2;
 
   return (
-    <section className="rounded-xl border border-white/10 bg-[#121722] overflow-hidden">
+    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       {/* Header + Summary Metrics */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 border-b border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
         <div>
-          <h3 className="text-base font-semibold text-white">
-            12-Edge Cube Seam Diagnostics
+          <h3 className="font-display text-base font-semibold text-slate-900">
+            Edge Smoothness Check (12 Boundary Joins)
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Verifies boundary pixel parity across all 12 unique face joins under the {seamReport.convention.toUpperCase()} convention, including reversed edge orders.
+          <p className="text-xs text-slate-500 mt-0.5">
+            Measures RGB pixel agreement along the 12 touching face borders under the {seamReport.convention.toUpperCase()} layout (boundary parity only — in-engine continuity also depends on Roblox filtering and lighting).
           </p>
         </div>
         <button
           type="button"
           onClick={handleDownloadReport}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[#0B0E14] text-slate-200 border border-white/15 hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5" />
           Download Seam Report
@@ -154,27 +154,27 @@ export default function SeamDiagnostics({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-white/10 border-b border-white/10 bg-[#0E131D]">
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/40">
         <div className="px-5 py-3.5">
-          <div className="text-xs text-slate-400">Edges Checked</div>
-          <div className="text-lg font-semibold font-mono tabular-nums text-white mt-0.5">
+          <div className="text-xs text-slate-500">Edges Checked</div>
+          <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
             {seamReport.edgePairsChecked} / 12
           </div>
         </div>
         <div className="px-5 py-3.5">
-          <div className="text-xs text-slate-400">Max RGB Difference</div>
+          <div className="text-xs text-slate-500">Max RGB Difference</div>
           <div className="flex items-center gap-2 mt-0.5">
-            <span className="text-lg font-semibold font-mono tabular-nums text-white">
+            <span className="text-lg font-semibold font-mono tabular-nums text-slate-900">
               {seamReport.maxChannelDifference}
             </span>
             <span
-              className={`inline-flex items-center gap-1 text-xs font-medium ${
-                overallPass ? 'text-emerald-400' : 'text-amber-300'
+              className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                overallPass ? 'text-emerald-600' : 'text-amber-600'
               }`}
             >
               {overallPass ? (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Exact / Clean
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Boundary Match
                 </>
               ) : (
                 <>
@@ -185,23 +185,23 @@ export default function SeamDiagnostics({
           </div>
         </div>
         <div className="px-5 py-3.5">
-          <div className="text-xs text-slate-400">Mean Channel Difference</div>
-          <div className="text-lg font-semibold font-mono tabular-nums text-white mt-0.5">
+          <div className="text-xs text-slate-500">Mean Channel Difference</div>
+          <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
             {seamReport.meanChannelDifference.toFixed(4)}
           </div>
         </div>
         <div className="px-5 py-3.5">
-          <div className="text-xs text-slate-400">Mismatched Edge Pixels</div>
-          <div className="text-lg font-semibold font-mono tabular-nums text-white mt-0.5">
+          <div className="text-xs text-slate-500">Mismatched Boundary Pixels</div>
+          <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
             {seamReport.mismatchedPixelsTotal.toLocaleString()}
           </div>
         </div>
       </div>
 
       {/* Interactive Join List + Enlarged Edge Strip Inspector */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-white/10">
+      <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
         {/* Left: 12 Join Rows */}
-        <div className="lg:col-span-5 max-h-[380px] overflow-y-auto divide-y divide-white/5">
+        <div className="lg:col-span-5 max-h-[380px] overflow-y-auto divide-y divide-slate-100">
           {seamReport.joins.map((join) => {
             const isSelected = activeJoin?.id === join.id;
             const isClean = join.maxChannelDiff === 0;
@@ -215,24 +215,24 @@ export default function SeamDiagnostics({
                   onJumpToEdge(dir.yawDeg, dir.pitchDeg);
                 }}
                 className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
-                  isSelected ? 'bg-indigo-500/15' : 'hover:bg-white/5'
+                  isSelected ? 'bg-indigo-50/90' : 'hover:bg-slate-50'
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-mono text-white truncate">{join.id}</div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
+                  <div className="text-xs font-mono font-medium text-slate-900 truncate">{join.id}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
                     Order: {join.reversed ? 'Reversed' : 'Same'} · Mean Δ {join.meanChannelDiff.toFixed(2)}
                   </div>
                 </div>
                 <div className="flex items-center gap-3 shrink-0 text-xs font-mono tabular-nums">
-                  <span className="text-slate-400">{join.mismatchedPixels} px</span>
+                  <span className="text-slate-500">{join.mismatchedPixels} px</span>
                   <span
                     className={
                       isClean
-                        ? 'text-emerald-400 font-semibold'
+                        ? 'text-emerald-600 font-semibold'
                         : join.maxChannelDiff <= 4
-                        ? 'text-amber-300 font-semibold'
-                        : 'text-rose-400 font-semibold'
+                        ? 'text-amber-600 font-semibold'
+                        : 'text-rose-600 font-semibold'
                     }
                   >
                     Max {join.maxChannelDiff}
@@ -249,21 +249,21 @@ export default function SeamDiagnostics({
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-semibold text-white font-mono">
+                  <div className="text-sm font-semibold text-slate-900 font-mono">
                     {activeJoin.id}
                   </div>
-                  <div className="text-xs text-slate-400 mt-0.5">
+                  <div className="text-xs text-slate-500 mt-0.5">
                     {activeJoin.faceA}.{activeJoin.edgeA} vs {activeJoin.faceB}.{activeJoin.edgeB}{' '}
                     ({activeJoin.reversed ? 'Reversed pixel index order' : 'Same pixel index order'})
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-400 flex items-center gap-2">
+                  <label className="text-xs text-slate-500 flex items-center gap-2">
                     Heatmap gain
                     <select
                       value={amplification}
                       onChange={(e) => setAmplification(Number(e.target.value))}
-                      className="px-2 py-1 rounded bg-[#0B0E14] border border-white/15 text-xs text-slate-200"
+                      className="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800"
                     >
                       <option value={1}>1× Raw</option>
                       <option value={8}>8× Enhanced</option>
@@ -276,7 +276,7 @@ export default function SeamDiagnostics({
                       const dir = getJoinLookAngles(activeJoin);
                       onJumpToEdge(dir.yawDeg, dir.pitchDeg);
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium bg-[#0B0E14] text-slate-200 border border-white/15 hover:border-white/30"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     Look at Edge in 3D
@@ -285,26 +285,26 @@ export default function SeamDiagnostics({
               </div>
 
               <div className="space-y-2">
-                <div className="flex justify-between text-[11px] font-mono text-slate-400">
+                <div className="flex justify-between text-[11px] font-mono text-slate-500">
                   <span>Top strip: {activeJoin.faceA}.{activeJoin.edgeA}</span>
                   <span>Middle: Δ Heatmap</span>
                   <span>Bottom: {activeJoin.faceB}.{activeJoin.edgeB}{activeJoin.reversed ? ' (rev)' : ''}</span>
                 </div>
                 <canvas
                   ref={stripCanvasRef}
-                  className="w-full h-auto rounded-lg border border-white/10 block"
+                  className="w-full h-auto rounded-xl border border-slate-200 block"
                 />
               </div>
 
-              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[#0B0E14] border border-white/10 text-xs text-slate-300">
-                <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#F8FAFF] border border-indigo-100 text-xs text-slate-600">
+                <Info className="w-4 h-4 text-[#4F6EF7] shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
                   {seamReport.maxChannelDifference === 0
-                    ? `Max Δ = 0 confirms bit-exact parity across all 12 shared boundary arrays under the ${seamReport.convention.toUpperCase()} topology.`
+                    ? `Max Δ = 0 confirms exact boundary-pixel parity along all 12 touching cube edges under the ${seamReport.convention.toUpperCase()} layout.`
                     : seamReport.maxChannelDifference <= 3
-                    ? `Max Δ = ${seamReport.maxChannelDifference} across shared edges reflects tiny 8-bit quantization rounding between perspective captures (visually seamless in-engine).`
-                    : `Selected join shows Max Δ = ${activeJoin.maxChannelDiff} (overall Max Δ = ${seamReport.maxChannelDifference}), typically from sharp source lines or border disagreements. Increasing Seam Blending Band or using Supersampled 4× resampling helps smooth edges.`}{' '}
-                  Perceived smoothness in Roblox Studio also depends on interior gradients and engine tone mapping.
+                    ? `Max Δ = ${seamReport.maxChannelDifference} across shared boundary pixels reflects tiny 8-bit quantization rounding between perspective captures.`
+                    : `Selected join shows Max Δ = ${activeJoin.maxChannelDiff} along touching edge pixels (overall Max Δ = ${seamReport.maxChannelDifference}). Increasing Edge Seam Smoothing helps blend border disagreements.`}{' '}
+                  Note: boundary-pixel agreement eliminates 1-pixel edge steps, but is not a guarantee of invisible seams in Roblox Studio—interior sky gradients, texture filtering across cube corners, and lighting/Atmosphere settings can still affect final appearance.
                 </p>
               </div>
             </>

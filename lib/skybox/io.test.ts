@@ -1,15 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assessOutputMemoryRisk,
   detectCrossLayout,
   detectFaceFromFilename,
   formatOutputFilename,
   formatRobloxPropertyMap,
+  generateExportReadme,
   getCrossSlots,
   sliceCrossImage,
   validateSourceFaces,
 } from './io';
-import { FACE_ORDER, FaceName, RgbaImage } from './types';
+import {
+  createDefaultSettings,
+  FACE_ORDER,
+  FaceName,
+  RECOMMENDED_SPHERICAL_WARP_K,
+  RgbaImage,
+} from './types';
 
 test('detectFaceFromFilename matches Roblox and standard cubemap naming conventions', () => {
   assert.equal(detectFaceFromFilename('Skybox_FRONT_V4.png').face, 'FRONT');
@@ -103,4 +111,45 @@ test('formatOutputFilename and formatRobloxPropertyMap emit clean Roblox mapping
   const map = formatRobloxPropertyMap('Skybox');
   assert.ok(map.includes('SkyboxFt = Skybox_FRONT.png'));
   assert.ok(map.includes('SkyboxDn = Skybox_DOWN.png'));
+});
+
+test('createDefaultSettings uses calibrated nonzero recommended warp and assessOutputMemoryRisk classifies high-memory runs', () => {
+  const defaults = createDefaultSettings();
+  assert.equal(defaults.angularWarpK, RECOMMENDED_SPHERICAL_WARP_K);
+  assert.equal(defaults.angularWarpK, -0.2);
+
+  const normal = assessOutputMemoryRisk(1024, 'bilinear', 1024);
+  assert.equal(normal.level, 'normal');
+  assert.equal(normal.warning, null);
+
+  const elevated = assessOutputMemoryRisk(4096, 'bilinear', 1024);
+  assert.equal(elevated.level, 'elevated');
+  assert.ok(elevated.warning);
+
+  const high = assessOutputMemoryRisk(4096, 'supersampled', 1024);
+  assert.equal(high.level, 'high');
+  assert.ok(high.estimatedMb > 400);
+  assert.ok(high.warning?.includes('4× supersampled'));
+});
+
+test('generateExportReadme accurately frames 0-delta boundary match vs in-engine continuity', () => {
+  const readme = generateExportReadme(
+    'NightSky',
+    {
+      faceSize: 1024,
+      convention: 'roblox',
+      edgePairsChecked: 12,
+      maxChannelDifference: 0,
+      meanChannelDifference: 0,
+      mismatchedPixelsTotal: 0,
+      joins: [],
+    },
+    {
+      seamBlendPreset: 'subtle',
+      angularWarpK: -0.2,
+      targetConvention: 'roblox',
+    }
+  );
+  assert.ok(readme.includes('not a guarantee of invisible seams'));
+  assert.ok(readme.includes('Angular latitude warp k: -0.20'));
 });

@@ -152,9 +152,15 @@ test('Full spherical pipeline produces 6 full square faces with <=2 edge diff on
     assert.ok(tl > 30 && br > 30, `Corner of ${face} should have valid sky color`);
   }
 
-  assert.ok(
-    seamReport.maxChannelDifference <= 2,
-    `Expected max edge diff <= 2 on continuous sky, got ${seamReport.maxChannelDifference}`
+  assert.equal(
+    seamReport.maxChannelDifference,
+    0,
+    `Expected exact 0 max edge diff on continuous sky, got ${seamReport.maxChannelDifference}`
+  );
+  assert.equal(
+    seamReport.mismatchedPixelsTotal,
+    0,
+    `Expected exact 0 mismatched edge pixels, got ${seamReport.mismatchedPixelsTotal}`
   );
 
   const tinted = generateCalibrationCubemap(128, 'roblox');

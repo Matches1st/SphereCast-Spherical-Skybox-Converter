@@ -50,6 +50,7 @@ export default function SkyboxStudio() {
 
   const [settings, setSettings] = useState<ConversionSettings>(() => createDefaultSettings());
   const [appliedConfigKey, setAppliedConfigKey] = useState<string | null>(null);
+  const [appliedWarpK, setAppliedWarpK] = useState<number>(() => createDefaultSettings().angularWarpK);
 
   const [master, setMaster] = useState<RgbaImage | null>(null);
   const [outputFaces, setOutputFaces] = useState<CubemapFaces | null>(null);
@@ -137,6 +138,7 @@ export default function SkyboxStudio() {
         setMaster(result.master);
         setOutputFaces(result.outputFaces);
         setSeamReport(result.seamReport);
+        setAppliedWarpK(cfg.angularWarpK);
         setAppliedConfigKey(
           JSON.stringify({
             seamBlendBand: cfg.seamBlendBand,
@@ -272,42 +274,42 @@ export default function SkyboxStudio() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col">
+      <div className="min-h-screen bg-[#F6F8FC] text-slate-800 flex flex-col">
         {/* Top Bar Contract: Brand wordmark — 4 nav links — 1 primary action */}
-        <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0B0E14]/95">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 shadow-2xs">
           <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
             <a
               href="#top"
-              className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+              className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
             >
               SphereCast
             </a>
 
             <nav
               aria-label="Primary studio sections"
-              className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-300"
+              className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
             >
               <a
                 href="#import"
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
               >
-                Import
+                Import Map
               </a>
               <a
                 href="#studio-preview"
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
               >
-                3D & 2D Studio
+                3D &amp; 2D Studio
               </a>
               <a
                 href="#seam-diagnostics"
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
               >
                 Seams
               </a>
               <a
                 href="#export"
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
               >
                 Export
               </a>
@@ -318,7 +320,7 @@ export default function SkyboxStudio() {
                 <button
                   type="button"
                   onClick={() => buildAndDownloadSkyboxZip(outputFaces, seamReport, settings)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] shadow-xs transition-colors whitespace-nowrap shrink-0"
                 >
                   <Archive className="w-3.5 h-3.5" />
                   Export ZIP
@@ -327,7 +329,7 @@ export default function SkyboxStudio() {
                 <button
                   type="button"
                   onClick={() => void loadSample('purple_night')}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] shadow-xs transition-colors whitespace-nowrap shrink-0"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   Load Sample
@@ -338,19 +340,19 @@ export default function SkyboxStudio() {
         </header>
 
         <main id="top" className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-8 space-y-8">
-          {/* Editorial Hero Header */}
+          {/* Friendly Airy Studio Hero */}
           <motion.section
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
-            className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-white/10"
+            className="rounded-3xl border border-indigo-100 bg-gradient-to-br from-[#EEF3FF] via-white to-[#F2FBF7] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-xs"
           >
             <div className="space-y-3 max-w-3xl">
-              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
-                Cubemap to Spherical Capture for Roblox Skyboxes
+              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+                Friendly Spherical Skybox Studio for Roblox
               </h1>
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-                Reproject six-face skyboxes, cubemap cross sheets, or 2:1 panoramas into one shared spherical direction map, inspect the zenith and all 12 edge joins in 3D, and export six standard square PNGs with zero scripts or meshes.
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl">
+                Place your six sky images onto the interactive cross map, check the sky dome from straight underneath, smooth out corner creases, and download six clean square PNGs ready for Roblox Studio.
               </p>
             </div>
 
@@ -358,17 +360,17 @@ export default function SkyboxStudio() {
               <button
                 type="button"
                 onClick={() => void loadSample('purple_night')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] shadow-xs transition-colors whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-4 h-4" />
                 Load Purple Night (V4)
               </button>
               <a
                 href="#studio-preview"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold bg-[#121722] text-slate-200 border border-white/15 hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:border-slate-300 hover:text-slate-900 shadow-2xs transition-colors whitespace-nowrap shrink-0"
               >
-                <Compass className="w-4 h-4" />
-                Inspect 3D Preview
+                <Compass className="w-4 h-4 text-[#4F6EF7]" />
+                Open 3D Preview
               </a>
             </div>
           </motion.section>
@@ -390,6 +392,14 @@ export default function SkyboxStudio() {
                 for (const f of FACE_ORDER) full[f] = nextSlots[f]!.image;
                 void runConversionWith('cubemap', full, null, settings);
               }
+            }}
+            onClearSingleFace={(face) => {
+              const nextSlots = { ...faceSlots };
+              delete nextSlots[face];
+              setFaceSlots(nextSlots);
+              setMaster(null);
+              setOutputFaces(null);
+              setSeamReport(null);
             }}
             onAssignAllFaces={(slots, label) => {
               setSourceMode('cubemap');
@@ -487,7 +497,7 @@ export default function SkyboxStudio() {
           {conversionError && (
             <div
               role="alert"
-              className="p-4 rounded-xl bg-rose-500/15 border border-rose-400/30 text-sm text-rose-200"
+              className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-sm text-rose-800"
             >
               {conversionError}
             </div>
@@ -497,22 +507,22 @@ export default function SkyboxStudio() {
           <section id="studio-preview" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-base font-semibold text-white">
-                  3. Interactive 3D & 2D Projection Studio
+                <h2 className="font-display text-base font-semibold text-slate-900">
+                  3. Interactive 3D &amp; 2D Sky Studio
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Compare the six-face cube against the spherical direction map from the exact same center viewpoint.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Look around your converted sky from the center, zoom gently with your mouse wheel, or compare the cube against the spherical dome.
                 </p>
               </div>
 
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#121722] border border-white/10">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200 shadow-2xs">
                 <button
                   type="button"
                   onClick={() => setStudioTab('3d')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     studioTab === '3d'
-                      ? 'bg-indigo-500 text-white'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[#4F6EF7] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                   }`}
                 >
                   <Compass className="w-3.5 h-3.5" />
@@ -521,14 +531,14 @@ export default function SkyboxStudio() {
                 <button
                   type="button"
                   onClick={() => setStudioTab('2d')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     studioTab === '2d'
-                      ? 'bg-indigo-500 text-white'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[#4F6EF7] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                   }`}
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  2D Maps & Face Inspector
+                  2D Maps &amp; Face Inspector
                 </button>
               </div>
             </div>
@@ -541,6 +551,7 @@ export default function SkyboxStudio() {
                 outputFaces={outputFaces}
                 master={master}
                 targetConvention={settings.targetConvention}
+                angularWarpK={appliedWarpK}
                 viewTargetRequest={viewTargetRequest}
                 highlightedJoinId={selectedJoinId}
               />
@@ -577,13 +588,13 @@ export default function SkyboxStudio() {
         </main>
 
         {/* Quiet Footer */}
-        <footer className="border-t border-white/10 py-6 mt-8">
-          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
+        <footer className="border-t border-slate-200 bg-white py-6 mt-8">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
             <span>
-              SphereCast · Client-side deterministic spherical skybox reprojection for Roblox Sky
+              SphereCast · Client-side spherical skybox studio for Roblox
             </span>
             <span>
-              Static Cloudflare Pages compatible · Zero server uploads
+              Cloudflare Pages ready · 100% browser processing
             </span>
           </div>
         </footer>

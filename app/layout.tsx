@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
         />
       </head>
-      <body suppressHydrationWarning className="font-sans antialiased bg-[#0B0E14] text-slate-100">
+      <body suppressHydrationWarning className="font-sans antialiased bg-[#F6F8FC] text-slate-800 selection:bg-indigo-100 selection:text-indigo-900">
         {children}
       </body>
     </html>

@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   Archive,
+  ArrowLeftRight,
+  Check,
   CheckCircle2,
   FlipHorizontal2,
   FlipVertical2,
@@ -13,11 +15,14 @@ import {
   Grid2X2,
   Image as ImageIcon,
   Info,
-  RotateCw,
+  Plus,
   RotateCcw,
+  RotateCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   CrossPresetOrder,
@@ -59,6 +64,7 @@ interface ImportWorkbenchProps {
   faceTransforms: Record<FaceName, FaceTransform>;
   warnings: PreflightWarning[];
   onSetSingleFace: (face: FaceName, slot: UploadedFaceSlot) => void;
+  onClearSingleFace: (face: FaceName) => void;
   onAssignAllFaces: (slots: Partial<Record<FaceName, UploadedFaceSlot>>, label: string) => void;
   onSwapFaces: (faceA: FaceName, faceB: FaceName) => void;
   onUpdateFaceTransform: (face: FaceName, next: FaceTransform) => void;
@@ -76,6 +82,44 @@ interface UnassignedItem {
   reason: 'ambiguous' | 'unknown' | 'duplicate';
 }
 
+const FACE_FRIENDLY_META: Record<
+  FaceName,
+  { friendly: string; hint: string; gridClass: string }
+> = {
+  UP: {
+    friendly: 'Up · Sky / Top',
+    hint: 'Looks straight up overhead',
+    gridClass: 'col-start-2 row-start-1',
+  },
+  LEFT: {
+    friendly: 'Left Side',
+    hint: 'To your left when facing Front',
+    gridClass: 'col-start-1 row-start-2',
+  },
+  FRONT: {
+    friendly: 'Front · Center',
+    hint: 'Straight ahead Horizon',
+    gridClass: 'col-start-2 row-start-2',
+  },
+  RIGHT: {
+    friendly: 'Right Side',
+    hint: 'To your right when facing Front',
+    gridClass: 'col-start-3 row-start-2',
+  },
+  BACK: {
+    friendly: 'Back · Behind',
+    hint: 'Directly behind you',
+    gridClass: 'col-start-4 row-start-2',
+  },
+  DOWN: {
+    friendly: 'Down · Ground',
+    hint: 'Looks straight down below',
+    gridClass: 'col-start-2 row-start-3',
+  },
+};
+
+const CROSS_LAYOUT_FACES: readonly FaceName[] = ['UP', 'LEFT', 'FRONT', 'RIGHT', 'BACK', 'DOWN'];
+
 export default function ImportWorkbench({
   activeSourceLabel,
   sourceMode,
@@ -83,6 +127,7 @@ export default function ImportWorkbench({
   faceTransforms,
   warnings,
   onSetSingleFace,
+  onClearSingleFace,
   onAssignAllFaces,
   onSwapFaces,
   onUpdateFaceTransform,
@@ -91,12 +136,21 @@ export default function ImportWorkbench({
   onLoadSample,
   onResetWorkspace,
 }: ImportWorkbenchProps) {
-  const [tab, setTab] = useState<InputTabId>('samples');
+  const [tab, setTab] = useState<InputTabId>('six_faces');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [unassigned, setUnassigned] = useState<UnassignedItem[]>([]);
   const [zipSkipped, setZipSkipped] = useState<string[]>([]);
-  const [showOrientationEditor, setShowOrientationEditor] = useState(false);
+
+  // Drag-to-swap state between squares/cards
+  const [draggedFace, setDraggedFace] = useState<FaceName | null>(null);
+  const [dragOverFace, setDragOverFace] = useState<FaceName | null>(null);
+
+  // Interactive Face Slot Modal state (click any cross-map square or card)
+  const [activeModalFace, setActiveModalFace] = useState<FaceName | null>(null);
+  const [stagedSlot, setStagedSlot] = useState<UploadedFaceSlot | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const modalFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Cross sheet staging state
   const [crossSheet, setCrossSheet] = useState<{
@@ -112,6 +166,45 @@ export default function ImportWorkbench({
   const zipInputRef = useRef<HTMLInputElement | null>(null);
   const crossInputRef = useRef<HTMLInputElement | null>(null);
   const equirectInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!activeModalFace) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveModalFace(null);
+        setStagedSlot(null);
+        setModalError(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeModalFace]);
+
+  const openFaceModal = (face: FaceName) => {
+    setActiveModalFace(face);
+    setStagedSlot(null);
+    setModalError(null);
+  };
+
+  const handleStageModalFile = async (file: File) => {
+    setModalError(null);
+    if (!/\.(png|jpg|jpeg|webp)$/i.test(file.name)) {
+      setModalError(`"${file.name}" is not a PNG, JPG, or WebP image.`);
+      return;
+    }
+    try {
+      const rgba = await decodeBlobToRgba(file, file.name);
+      const previewUrl = rgbaToPreviewDataUrl(rgba, 260);
+      setStagedSlot({
+        filename: file.name,
+        image: rgba,
+        previewUrl,
+        autoDetected: false,
+      });
+    } catch {
+      setModalError(`Could not read "${file.name}". Please choose a valid image file.`);
+    }
+  };
 
   const buildCrossPreviewTiles = (
     image: RgbaImage,
@@ -153,7 +246,6 @@ export default function ImportWorkbench({
     const list = Array.from(files);
     if (list.length === 0) return;
 
-    // If a single ZIP was dropped
     if (list.length === 1 && list[0].name.toLowerCase().endsWith('.zip')) {
       await handleZipFile(list[0]);
       return;
@@ -313,44 +405,68 @@ export default function ImportWorkbench({
       if (tf.rotateDeg === 0 && !tf.flipH && !tf.flipV) {
         out[face] = slot.previewUrl;
       } else {
-        // Compute small transformed preview cleanly
-        const smallCanvas = document.createElement('canvas');
-        const img = slot.image;
-        const transformed = transformFaceImage(img, tf);
+        const transformed = transformFaceImage(slot.image, tf);
         out[face] = rgbaToPreviewDataUrl(transformed, 180);
-        smallCanvas.remove();
       }
     }
     return out;
   }, [faceSlots, faceTransforms]);
+
+  const handleFaceDrop = async (targetFace: FaceName, e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOverFace(null);
+
+    if (draggedFace && draggedFace !== targetFace) {
+      onSwapFaces(draggedFace, targetFace);
+      setDraggedFace(null);
+      return;
+    }
+    setDraggedFace(null);
+
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    try {
+      const img = await decodeBlobToRgba(file, file.name);
+      onSetSingleFace(targetFace, {
+        filename: file.name,
+        image: img,
+        previewUrl: rgbaToPreviewDataUrl(img, 200),
+        autoDetected: false,
+      });
+    } catch {
+      setErrorMessage(`Could not read "${file.name}" for ${targetFace}.`);
+    }
+  };
 
   const assignedCount = FACE_ORDER.filter((f) => Boolean(faceSlots[f])).length;
 
   return (
     <section
       id="import"
-      aria-label="Skybox Input and Mapping Workbench"
-      className="rounded-xl border border-white/10 bg-[#121722] overflow-hidden"
+      aria-label="Skybox Input and Face Mapping Workbench"
+      className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden"
     >
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 border-b border-white/10">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-base font-semibold text-white">1. Input & Face Mapping</h2>
-          <span className="text-xs text-slate-400">
-            Active: <span className="text-slate-200 font-medium">{activeSourceLabel}</span>{' '}
-            ·{' '}
+          <h2 className="font-display text-base font-semibold text-slate-900">
+            1. Add & Arrange Your Skybox Faces
+          </h2>
+          <span className="text-xs text-slate-500">
+            Active: <span className="text-slate-800 font-medium">{activeSourceLabel}</span>
+            {' · '}
             {sourceMode === 'equirect'
               ? '2:1 Spherical Master'
-              : `${assignedCount}/6 faces mapped`}
+              : `${assignedCount} of 6 faces ready`}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 max-w-full">
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#0B0E14] border border-white/10 max-w-full">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 max-w-full">
             {(
               [
+                ['six_faces', '6 Faces Map'],
                 ['samples', 'Samples'],
-                ['six_faces', '6 Faces'],
                 ['zip', 'ZIP Pack'],
                 ['cross', 'Cross Sheet'],
                 ['equirect', '2:1 Panorama'],
@@ -360,10 +476,10 @@ export default function ImportWorkbench({
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7] ${
                   tab === id
-                    ? 'bg-indigo-500 text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                    ? 'bg-[#4F6EF7] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                 }`}
               >
                 {label}
@@ -374,106 +490,260 @@ export default function ImportWorkbench({
           <button
             type="button"
             onClick={onResetWorkspace}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-300 bg-[#0B0E14] border border-white/10 hover:text-white hover:border-white/20 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Clear
+            Clear All
           </button>
         </div>
       </div>
 
-      {/* Tab Content */}
-      <div className="p-5 space-y-4">
+      {/* Tab Body */}
+      <div className="p-5 space-y-5">
+        {/* 6 Faces Interactive Cross Map Tab */}
+        {tab === 'six_faces' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Interactive 4x3 Cross Map */}
+              <div className="lg:col-span-8 rounded-2xl border border-indigo-100 bg-[#F7F9FF] p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Interactive Cubemap Cross Map
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Click any square to choose &amp; import its image. Hover any filled square to see its filename, or drag one square onto another to swap them.
+                    </p>
+                  </div>
+                </div>
+
+                {/* 4x3 Unfolded Cross Layout */}
+                <div className="overflow-x-auto pb-1">
+                  <div
+                    className="grid grid-cols-4 grid-rows-3 gap-2.5 min-w-[440px] max-w-[580px] mx-auto pt-1"
+                    role="group"
+                    aria-label="Cubemap 4 by 3 cross map"
+                  >
+                    {CROSS_LAYOUT_FACES.map((face) => {
+                      const slot = faceSlots[face];
+                      const meta = FACE_FRIENDLY_META[face];
+                      const tf = faceTransforms[face];
+                      const hasEdit = tf.rotateDeg !== 0 || tf.flipH || tf.flipV;
+                      const isDragTarget = dragOverFace === face && draggedFace !== face;
+
+                      return (
+                        <button
+                          key={face}
+                          type="button"
+                          draggable={Boolean(slot)}
+                          onDragStart={() => setDraggedFace(face)}
+                          onDragEnd={() => {
+                            setDraggedFace(null);
+                            setDragOverFace(null);
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverFace !== face) setDragOverFace(face);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverFace === face) setDragOverFace(null);
+                          }}
+                          onDrop={(e) => void handleFaceDrop(face, e)}
+                          onClick={() => openFaceModal(face)}
+                          title={
+                            slot
+                              ? `${face} (${ROBLOX_PROPERTY_MAP[face]}): ${slot.filename} — Click to replace, or drag onto another square to swap`
+                              : `${face} (${ROBLOX_PROPERTY_MAP[face]}): Empty — Click to choose & import an image`
+                          }
+                          aria-label={
+                            slot
+                              ? `${face} square (${meta.friendly}), file ${slot.filename}. Click to replace or edit.`
+                              : `${face} square (${meta.friendly}), empty. Click to import an image.`
+                          }
+                          data-testid={`cross-map-slot-${face}`}
+                          className={`${meta.gridClass} group relative aspect-square rounded-xl border-2 text-left transition-all overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7] ${
+                            isDragTarget
+                              ? 'border-[#4F6EF7] bg-indigo-50 scale-[1.03] shadow-md'
+                              : slot
+                              ? 'border-slate-200 bg-white hover:border-[#4F6EF7] hover:shadow-md'
+                              : 'border-dashed border-indigo-300 bg-white/80 hover:border-[#4F6EF7] hover:bg-indigo-50/50'
+                          }`}
+                        >
+                          {slot ? (
+                            <>
+                              <img
+                                src={facePreviewUrls[face]}
+                                alt={`${face} preview (${slot.filename})`}
+                                className="w-full h-full object-cover"
+                              />
+                              {/* Top corner label */}
+                              <div className="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1 pointer-events-none">
+                                <span className="px-1.5 py-0.5 rounded-md bg-white/95 border border-slate-200 text-[10px] font-bold text-slate-900 shadow-xs">
+                                  {face}
+                                </span>
+                                {hasEdit && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-[#4F6EF7] text-[10px] font-mono text-white">
+                                    {tf.rotateDeg}°
+                                  </span>
+                                )}
+                              </div>
+                              {/* Hover filename reveal */}
+                              <div className="absolute inset-x-0 bottom-0 p-1.5 bg-slate-900/90 text-white transition-opacity opacity-90 group-hover:opacity-100">
+                                <div className="text-[10px] font-mono truncate">
+                                  {slot.filename}
+                                </div>
+                                <div className="hidden group-hover:block text-[9px] text-indigo-200 mt-0.5">
+                                  Click to change · Drag to swap
+                                </div>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center">
+                              <div className="w-7 h-7 rounded-full bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F6EF7] mb-1 group-hover:scale-110 transition-transform">
+                                <Plus className="w-4 h-4" />
+                              </div>
+                              <div className="text-[11px] font-bold text-slate-800">{face}</div>
+                              <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                                {meta.friendly.split('·')[1]?.trim() ?? ROBLOX_PROPERTY_MAP[face]}
+                              </div>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Quick Upload & Sample Shortcuts */}
+              <div className="lg:col-span-4 space-y-3">
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (e.dataTransfer.files.length > 0) void handleMultipleFiles(e.dataTransfer.files);
+                  }}
+                  className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-5 space-y-3 hover:border-[#4F6EF7] transition-colors"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F6EF7] shrink-0">
+                      <Upload className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold text-slate-900">
+                        Upload All 6 at Once
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                        Drop all 6 images (or a ZIP file) here and we&apos;ll match FRONT/Ft, BACK/Bk, LEFT/Lf, RIGHT/Rt, UP, and DOWN automatically.
+                      </p>
+                    </div>
+                  </div>
+                  <input
+                    ref={sixFileInputRef}
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,.zip,image/png,image/jpeg,image/webp"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) void handleMultipleFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => sixFileInputRef.current?.click()}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    Browse 6 Files (or ZIP)
+                  </button>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
+                  <div className="text-xs font-semibold text-slate-800">
+                    Try a Built-in Skybox Right Now
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onLoadSample('purple_night')}
+                      className="w-full inline-flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium bg-indigo-50 text-[#4F6EF7] border border-indigo-200 hover:bg-indigo-100 transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Purple Night Skybox (V4)
+                      </span>
+                      <span className="font-mono text-[11px]">1024px</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onLoadSample('calibration')}
+                      className="w-full inline-flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Grid2X2 className="w-3.5 h-3.5 text-emerald-600" />
+                        Calibration Sky Grid
+                      </span>
+                      <span className="font-mono text-[11px]">512px</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Sample Packs Tab */}
         {tab === 'samples' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-lg bg-[#0B0E14] border border-white/10 flex flex-col justify-between gap-3">
+            <div className="p-5 rounded-2xl bg-[#F8FAFF] border border-indigo-100 flex flex-col justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <Sparkles className="w-4 h-4 text-[#4F6EF7] shrink-0" />
                   Purple Night Skybox (V4 Source Pack)
                 </div>
-                <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                  Real 6-face 1024×1024 Roblox skybox with subtle edge disagreements. Converts into a 2048×1024 spherical master and 6 seam-matched PNGs matching the V7 pipeline.
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                  Real 6-face 1024×1024 Roblox skybox with subtle edge disagreements. Converts into a smooth 2:1 spherical master and 6 seam-matched PNGs.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] font-mono text-slate-400">6 × 1024px PNG · Roblox</span>
+                <span className="text-[11px] font-mono text-slate-500">6 × 1024px PNG · Roblox</span>
                 <button
                   type="button"
-                  onClick={() => onLoadSample('purple_night')}
-                  className="px-3.5 py-1.5 rounded-md text-xs font-medium bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => {
+                    onLoadSample('purple_night');
+                    setTab('six_faces');
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap shrink-0"
                 >
                   Load Purple Night
                 </button>
               </div>
             </div>
 
-            <div className="p-4 rounded-lg bg-[#0B0E14] border border-white/10 flex flex-col justify-between gap-3">
+            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Grid2X2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <Grid2X2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   Directional Calibration Grid
                 </div>
-                <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                  Synthetic color-coded environment (Front=Coral, Back=Cyan, Left=Green, Right=Amber, Up=Blue, Down=Violet) with 30° spherical rings to verify orientation and edge seams.
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                  Color-coded test environment (Front=Coral, Back=Cyan, Left=Green, Right=Amber, Up=Blue, Down=Violet) with 30° spherical rings to check directions and corners.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] font-mono text-slate-400">6 × 512px Procedural</span>
+                <span className="text-[11px] font-mono text-slate-500">6 × 512px Procedural</span>
                 <button
                   type="button"
-                  onClick={() => onLoadSample('calibration')}
-                  className="px-3.5 py-1.5 rounded-md text-xs font-medium bg-[#181E2C] text-white border border-white/15 hover:border-white/30 transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => {
+                    onLoadSample('calibration');
+                    setTab('six_faces');
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-300 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
                 >
                   Load Calibration Grid
                 </button>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* 6 Faces Tab */}
-        {tab === 'six_faces' && (
-          <div className="space-y-4">
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (e.dataTransfer.files.length > 0) handleMultipleFiles(e.dataTransfer.files);
-              }}
-              className="rounded-lg border border-dashed border-white/20 bg-[#0B0E14] p-5 flex flex-wrap items-center justify-between gap-4"
-            >
-              <div className="flex items-center gap-3">
-                <Upload className="w-5 h-5 text-indigo-400 shrink-0" />
-                <div>
-                  <div className="text-sm font-medium text-white">
-                    Drop six face images (PNG, JPG, WebP) or a ZIP archive
-                  </div>
-                  <div className="text-xs text-slate-400 mt-0.5">
-                    Auto-matches FRONT/Ft, BACK/Bk, LEFT/Lf, RIGHT/Rt, UP, DOWN — ambiguous names ask for manual assignment.
-                  </div>
-                </div>
-              </div>
-              <input
-                ref={sixFileInputRef}
-                type="file"
-                accept=".png,.jpg,.jpeg,.webp,.zip,image/png,image/jpeg,image/webp"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files) handleMultipleFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => sixFileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                Browse 6 Files
-              </button>
             </div>
           </div>
         )}
@@ -485,18 +755,20 @@ export default function ImportWorkbench({
             onDrop={(e) => {
               e.preventDefault();
               const f = e.dataTransfer.files[0];
-              if (f) handleZipFile(f);
+              if (f) void handleZipFile(f);
             }}
-            className="rounded-lg border border-dashed border-white/20 bg-[#0B0E14] p-6 flex flex-wrap items-center justify-between gap-4"
+            className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 flex flex-wrap items-center justify-between gap-4 hover:border-[#4F6EF7] transition-colors"
           >
             <div className="flex items-center gap-3">
-              <Archive className="w-5 h-5 text-indigo-400 shrink-0" />
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F6EF7] shrink-0">
+                <Archive className="w-5 h-5" />
+              </div>
               <div>
-                <div className="text-sm font-medium text-white">
+                <div className="text-sm font-semibold text-slate-900">
                   Upload a skybox .ZIP archive
                 </div>
-                <div className="text-xs text-slate-400 mt-0.5">
-                  Reads PNG/JPG/WebP textures locally in browser memory, detects face roles, and lets you review or reassign faces before exporting.
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Reads PNG/JPG/WebP textures in your browser, places them on the cross map, and lets you swap or adjust before exporting.
                 </div>
               </div>
             </div>
@@ -507,14 +779,14 @@ export default function ImportWorkbench({
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleZipFile(f);
+                if (f) void handleZipFile(f);
                 e.target.value = '';
               }}
             />
             <button
               type="button"
               onClick={() => zipInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap shrink-0"
             >
               <Archive className="w-3.5 h-3.5" />
               Select ZIP Archive
@@ -530,17 +802,19 @@ export default function ImportWorkbench({
               onDrop={(e) => {
                 e.preventDefault();
                 const f = e.dataTransfer.files[0];
-                if (f) handleCrossFile(f);
+                if (f) void handleCrossFile(f);
               }}
-              className="rounded-lg border border-dashed border-white/20 bg-[#0B0E14] p-5 flex flex-wrap items-center justify-between gap-4"
+              className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-5 flex flex-wrap items-center justify-between gap-4 hover:border-[#4F6EF7] transition-colors"
             >
               <div className="flex items-center gap-3">
-                <Grid2X2 className="w-5 h-5 text-indigo-400 shrink-0" />
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F6EF7] shrink-0">
+                  <Grid2X2 className="w-5 h-5" />
+                </div>
                 <div>
-                  <div className="text-sm font-medium text-white">
+                  <div className="text-sm font-semibold text-slate-900">
                     Upload a Cubemap Cross or Strip Image (4×3, 3×4, 6×1, 1×6)
                   </div>
-                  <div className="text-xs text-slate-400 mt-0.5">
+                  <div className="text-xs text-slate-500 mt-0.5">
                     Preview the six sliced tiles and verify each face assignment before running spherical conversion.
                   </div>
                 </div>
@@ -552,14 +826,14 @@ export default function ImportWorkbench({
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) handleCrossFile(f);
+                  if (f) void handleCrossFile(f);
                   e.target.value = '';
                 }}
               />
               <button
                 type="button"
                 onClick={() => crossInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap shrink-0"
               >
                 <ImageIcon className="w-3.5 h-3.5" />
                 Select Cross Sheet
@@ -567,14 +841,14 @@ export default function ImportWorkbench({
             </div>
 
             {crossSheet && (
-              <div className="p-4 rounded-lg bg-[#0B0E14] border border-white/10 space-y-4">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="text-sm font-semibold text-white">
+                    <div className="text-sm font-semibold text-slate-900">
                       Cross Tile Verification · {crossSheet.filename}
                     </div>
-                    <div className="text-xs text-slate-400 font-mono mt-0.5">
-                      Sheet {crossSheet.image.width}×{crossSheet.image.height} — verify every tile&apos;s target face
+                    <div className="text-xs text-slate-500 font-mono mt-0.5">
+                      Sheet {crossSheet.image.width}×{crossSheet.image.height} — check each tile&apos;s face
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -590,7 +864,7 @@ export default function ImportWorkbench({
                         );
                         setCrossSheet({ ...crossSheet, layout, assignments, tilePreviews });
                       }}
-                      className="px-2.5 py-1.5 rounded bg-[#121722] border border-white/15 text-xs text-slate-200"
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-800"
                     >
                       <option value="4x3_horizontal">4×3 Horizontal Cross</option>
                       <option value="3x4_vertical">3×4 Vertical Cross</option>
@@ -609,7 +883,7 @@ export default function ImportWorkbench({
                         );
                         setCrossSheet({ ...crossSheet, preset, assignments, tilePreviews });
                       }}
-                      className="px-2.5 py-1.5 rounded bg-[#121722] border border-white/15 text-xs text-slate-200"
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-800"
                     >
                       <option value="roblox_v7">Roblox Cross (F-L-B-R)</option>
                       <option value="opengl_standard">Standard Cross (R-F-L-B)</option>
@@ -640,7 +914,7 @@ export default function ImportWorkbench({
                           setErrorMessage(err instanceof Error ? err.message : 'Invalid tile assignment.');
                         }
                       }}
-                      className="px-3.5 py-1.5 rounded-md text-xs font-medium bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0"
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors whitespace-nowrap shrink-0"
                     >
                       Apply 6 Sliced Tiles
                     </button>
@@ -651,12 +925,12 @@ export default function ImportWorkbench({
                   {getCrossSlots(crossSheet.layout, crossSheet.preset).slots.map((slot) => (
                     <div
                       key={slot.id}
-                      className="p-2 rounded bg-[#121722] border border-white/10 space-y-2"
+                      className="p-2 rounded-xl bg-white border border-slate-200 space-y-2"
                     >
                       <img
                         src={crossSheet.tilePreviews[slot.id]}
                         alt={`Tile at column ${slot.col + 1}, row ${slot.row + 1}`}
-                        className="w-full aspect-square object-cover rounded border border-white/10"
+                        className="w-full aspect-square object-cover rounded-lg border border-slate-200"
                       />
                       <select
                         aria-label={`Assign tile ${slot.id}`}
@@ -670,7 +944,7 @@ export default function ImportWorkbench({
                             },
                           })
                         }
-                        className="w-full px-2 py-1 rounded bg-[#0B0E14] border border-white/15 text-xs text-white"
+                        className="w-full px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800"
                       >
                         {FACE_ORDER.map((f) => (
                           <option key={f} value={f}>
@@ -693,18 +967,20 @@ export default function ImportWorkbench({
             onDrop={(e) => {
               e.preventDefault();
               const f = e.dataTransfer.files[0];
-              if (f) handleEquirectFile(f);
+              if (f) void handleEquirectFile(f);
             }}
-            className="rounded-lg border border-dashed border-white/20 bg-[#0B0E14] p-6 flex flex-wrap items-center justify-between gap-4"
+            className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 flex flex-wrap items-center justify-between gap-4 hover:border-[#4F6EF7] transition-colors"
           >
             <div className="flex items-center gap-3">
-              <Globe className="w-5 h-5 text-indigo-400 shrink-0" />
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F6EF7] shrink-0">
+                <Globe className="w-5 h-5" />
+              </div>
               <div>
-                <div className="text-sm font-medium text-white">
+                <div className="text-sm font-semibold text-slate-900">
                   Upload a 2:1 Equirectangular Panorama
                 </div>
-                <div className="text-xs text-slate-400 mt-0.5">
-                  Uses your panorama directly as the spherical master and renders 6 full perspective Roblox PNG faces from its center.
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Uses your panorama directly as the spherical master and renders 6 smooth perspective Roblox PNG faces.
                 </div>
               </div>
             </div>
@@ -715,14 +991,14 @@ export default function ImportWorkbench({
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleEquirectFile(f);
+                if (f) void handleEquirectFile(f);
                 e.target.value = '';
               }}
             />
             <button
               type="button"
               onClick={() => equirectInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium bg-indigo-500 text-white hover:bg-indigo-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap shrink-0"
             >
               <Globe className="w-3.5 h-3.5" />
               Select Panorama Image
@@ -732,31 +1008,33 @@ export default function ImportWorkbench({
 
         {/* Unassigned / Ambiguous Files Prompt */}
         {unassigned.length > 0 && (
-          <div className="p-4 rounded-lg bg-amber-500/10 border border-amber-400/30 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              {unassigned.length} image{unassigned.length > 1 ? 's' : ''} had ambiguous or unrecognized face names — assign manually:
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              {unassigned.length} image{unassigned.length > 1 ? 's' : ''} couldn&apos;t be matched by filename — pick which face each belongs to:
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {unassigned.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center gap-3 p-2.5 rounded bg-[#0B0E14] border border-white/10"
+                  className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-amber-200"
                 >
                   <img
                     src={item.previewUrl}
                     alt={item.filename}
-                    className="w-12 h-12 rounded object-cover border border-white/10 shrink-0"
+                    className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs text-white truncate">{item.filename}</div>
+                    <div className="text-xs font-medium text-slate-900 truncate" title={item.filename}>
+                      {item.filename}
+                    </div>
                     <select
                       aria-label={`Assign ${item.filename} to face`}
                       defaultValue=""
                       onChange={(e) => {
                         if (e.target.value) assignPendingToFace(item.id, e.target.value as FaceName);
                       }}
-                      className="mt-1.5 w-full px-2 py-1 rounded bg-[#121722] border border-white/15 text-xs text-slate-200"
+                      className="mt-1.5 w-full px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800"
                     >
                       <option value="">Assign to face...</option>
                       {FACE_ORDER.map((f) => (
@@ -772,32 +1050,26 @@ export default function ImportWorkbench({
           </div>
         )}
 
-        {/* Active 6-Face Mapping & Orientation Grid */}
+        {/* Active 6-Face Mapped Source Grid — Always shows filenames & direct swap/rotate controls */}
         {sourceMode === 'cubemap' && (
-          <div className="space-y-3">
+          <div className="space-y-3 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-medium text-slate-300">
-                Mapped Source Faces (Originals preserved untouched)
+              <div>
+                <div className="text-xs font-semibold text-slate-800">
+                  Mapped Source Faces (Originals preserved untouched)
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  See every assigned filename below, drag cards onto one another to swap, or click an image to replace it.
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowOrientationEditor((v) => !v)}
-                  aria-expanded={showOrientationEditor}
-                  className="px-2.5 py-1 rounded text-xs font-medium bg-[#0B0E14] text-slate-300 border border-white/10 hover:text-white hover:border-white/25 transition-colors"
-                >
-                  {showOrientationEditor ? 'Hide Orientation Editor' : 'Orientation & Swap Editor'}
-                </button>
-                {showOrientationEditor && (
-                  <button
-                    type="button"
-                    onClick={onResetTransforms}
-                    className="px-2.5 py-1 rounded text-xs font-medium text-slate-400 hover:text-white"
-                  >
-                    Reset Rotations
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={onResetTransforms}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 bg-slate-50 border border-slate-200 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset Rotations
+              </button>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -805,122 +1077,156 @@ export default function ImportWorkbench({
                 const slot = faceSlots[face];
                 const tf = faceTransforms[face];
                 const hasEdit = tf.rotateDeg !== 0 || tf.flipH || tf.flipV;
+                const isDragTarget = dragOverFace === face && draggedFace !== face;
 
                 return (
                   <div
                     key={face}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={async (e) => {
-                      e.preventDefault();
-                      const file = e.dataTransfer.files[0];
-                      if (!file) return;
-                      try {
-                        const img = await decodeBlobToRgba(file, file.name);
-                        onSetSingleFace(face, {
-                          filename: file.name,
-                          image: img,
-                          previewUrl: rgbaToPreviewDataUrl(img, 200),
-                          autoDetected: false,
-                        });
-                      } catch {
-                        setErrorMessage(`Could not decode ${file.name} for ${face}.`);
-                      }
+                    draggable={Boolean(slot)}
+                    onDragStart={() => setDraggedFace(face)}
+                    onDragEnd={() => {
+                      setDraggedFace(null);
+                      setDragOverFace(null);
                     }}
-                    className="rounded-lg bg-[#0B0E14] border border-white/10 p-2.5 flex flex-col gap-2"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverFace !== face) setDragOverFace(face);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverFace === face) setDragOverFace(null);
+                    }}
+                    onDrop={(e) => void handleFaceDrop(face, e)}
+                    data-testid={`mapped-face-card-${face}`}
+                    className={`group rounded-2xl border p-2.5 flex flex-col gap-2 transition-all ${
+                      isDragTarget
+                        ? 'border-[#4F6EF7] bg-indigo-50/70 shadow-sm'
+                        : 'border-slate-200 bg-slate-50/60 hover:bg-white hover:border-slate-300'
+                    }`}
                   >
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-white">{face}</span>
-                      <span className="font-mono text-[11px] text-slate-400">
+                      <span className="font-semibold text-slate-900">{face}</span>
+                      <span className="font-mono text-[11px] text-[#4F6EF7]">
                         {ROBLOX_PROPERTY_MAP[face]}
                       </span>
                     </div>
 
-                    <div className="relative aspect-square rounded bg-[#121722] border border-white/10 overflow-hidden flex items-center justify-center">
+                    {/* Clickable preview thumbnail with hover filename tooltip */}
+                    <button
+                      type="button"
+                      onClick={() => openFaceModal(face)}
+                      title={
+                        slot
+                          ? `${slot.filename} (${slot.image.width}×${slot.image.height}) — Click to replace`
+                          : `Click to import image for ${face}`
+                      }
+                      aria-label={
+                        slot
+                          ? `Edit or replace ${face} (${slot.filename})`
+                          : `Import image for ${face}`
+                      }
+                      className="relative aspect-square rounded-xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F6EF7]"
+                    >
                       {slot ? (
-                        <img
-                          src={facePreviewUrls[face]}
-                          alt={`${face} source face`}
-                          className="w-full h-full object-cover"
-                        />
+                        <>
+                          <img
+                            src={facePreviewUrls[face]}
+                            alt={`${face} source face (${slot.filename})`}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1 bg-slate-900/90 text-[10px] font-mono text-white opacity-0 group-hover:opacity-100 transition-opacity truncate">
+                            {slot.filename}
+                          </div>
+                        </>
                       ) : (
-                        <span className="text-[11px] text-slate-500">Drop {face}</span>
+                        <span className="text-[11px] text-slate-400 px-2 text-center">
+                          Click to add {face}
+                        </span>
                       )}
                       {hasEdit && (
-                        <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-indigo-500/90 text-[10px] font-mono text-white">
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#4F6EF7] text-[10px] font-mono text-white shadow-xs">
                           {tf.rotateDeg}°{tf.flipH ? 'H' : ''}{tf.flipV ? 'V' : ''}
                         </span>
                       )}
-                    </div>
+                    </button>
 
-                    <div className="text-[11px] text-slate-400 truncate font-mono">
-                      {slot ? `${slot.image.width}×${slot.image.height}` : 'Missing'}
-                    </div>
-
-                    {showOrientationEditor && (
-                      <div className="space-y-1.5 pt-1 border-t border-white/10">
-                        <div className="flex items-center justify-between gap-1">
-                          <button
-                            type="button"
-                            title="Rotate 90° clockwise"
-                            aria-label={`Rotate ${face} 90 degrees`}
-                            onClick={() =>
-                              onUpdateFaceTransform(face, {
-                                ...tf,
-                                rotateDeg: ((tf.rotateDeg + 90) % 360) as 0 | 90 | 180 | 270,
-                              })
-                            }
-                            className="flex-1 inline-flex items-center justify-center py-1 rounded bg-[#121722] border border-white/10 text-slate-300 hover:text-white"
-                          >
-                            <RotateCw className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            title="Flip horizontally"
-                            aria-label={`Flip ${face} horizontally`}
-                            onClick={() =>
-                              onUpdateFaceTransform(face, { ...tf, flipH: !tf.flipH })
-                            }
-                            className={`flex-1 inline-flex items-center justify-center py-1 rounded border ${
-                              tf.flipH
-                                ? 'bg-indigo-500/25 border-indigo-400/40 text-indigo-200'
-                                : 'bg-[#121722] border-white/10 text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            <FlipHorizontal2 className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            title="Flip vertically"
-                            aria-label={`Flip ${face} vertically`}
-                            onClick={() =>
-                              onUpdateFaceTransform(face, { ...tf, flipV: !tf.flipV })
-                            }
-                            className={`flex-1 inline-flex items-center justify-center py-1 rounded border ${
-                              tf.flipV
-                                ? 'bg-indigo-500/25 border-indigo-400/40 text-indigo-200'
-                                : 'bg-[#121722] border-white/10 text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            <FlipVertical2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                        <select
-                          aria-label={`Swap ${face} with another face`}
-                          value={face}
-                          onChange={(e) => {
-                            const target = e.target.value as FaceName;
-                            if (target !== face) onSwapFaces(face, target);
-                          }}
-                          className="w-full px-1.5 py-1 rounded bg-[#121722] border border-white/10 text-[11px] text-slate-300"
-                        >
-                          {FACE_ORDER.map((f) => (
-                            <option key={f} value={f}>
-                              {f === face ? `Slot: ${f}` : `Swap ↔ ${f}`}
-                            </option>
-                          ))}
-                        </select>
+                    {/* Always-visible filename + resolution */}
+                    <div className="min-w-0 space-y-0.5">
+                      <div
+                        className="text-[11px] font-medium text-slate-800 truncate"
+                        title={slot ? slot.filename : 'No file assigned'}
+                        data-testid={`mapped-face-filename-${face}`}
+                      >
+                        {slot ? slot.filename : 'Empty slot'}
                       </div>
-                    )}
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        {slot ? `${slot.image.width}×${slot.image.height} px` : 'Click thumbnail to import'}
+                      </div>
+                    </div>
+
+                    {/* Direct Rotate, Flip & Swap controls */}
+                    <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                      <div className="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          title="Rotate 90° clockwise"
+                          aria-label={`Rotate ${face} 90 degrees`}
+                          onClick={() =>
+                            onUpdateFaceTransform(face, {
+                              ...tf,
+                              rotateDeg: ((tf.rotateDeg + 90) % 360) as 0 | 90 | 180 | 270,
+                            })
+                          }
+                          className="flex-1 inline-flex items-center justify-center py-1 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300 transition-colors"
+                        >
+                          <RotateCw className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Flip horizontally"
+                          aria-label={`Flip ${face} horizontally`}
+                          onClick={() =>
+                            onUpdateFaceTransform(face, { ...tf, flipH: !tf.flipH })
+                          }
+                          className={`flex-1 inline-flex items-center justify-center py-1 rounded-lg border transition-colors ${
+                            tf.flipH
+                              ? 'bg-indigo-50 border-indigo-300 text-[#4F6EF7]'
+                              : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <FlipHorizontal2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Flip vertically"
+                          aria-label={`Flip ${face} vertically`}
+                          onClick={() =>
+                            onUpdateFaceTransform(face, { ...tf, flipV: !tf.flipV })
+                          }
+                          className={`flex-1 inline-flex items-center justify-center py-1 rounded-lg border transition-colors ${
+                            tf.flipV
+                              ? 'bg-indigo-50 border-indigo-300 text-[#4F6EF7]'
+                              : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <FlipVertical2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <select
+                        aria-label={`Swap ${face} with another face`}
+                        value={face}
+                        onChange={(e) => {
+                          const target = e.target.value as FaceName;
+                          if (target !== face) onSwapFaces(face, target);
+                        }}
+                        className="w-full px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-700 hover:border-slate-300"
+                      >
+                        {FACE_ORDER.map((f) => (
+                          <option key={f} value={f}>
+                            {f === face ? `Swap ↔` : `Swap with ${f}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 );
               })}
@@ -930,21 +1236,21 @@ export default function ImportWorkbench({
 
         {/* Busy, Error, Warnings & Local Privacy Bar */}
         {busyLabel && (
-          <div className="text-xs text-indigo-300 font-medium">{busyLabel}</div>
+          <div className="text-xs text-[#4F6EF7] font-medium">{busyLabel}</div>
         )}
 
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2 p-3 rounded-lg bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200"
+            className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <span>{errorMessage}</span>
           </div>
         )}
 
         {zipSkipped.length > 0 && (
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300">
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
             <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
             <span>Skipped non-image entries: {zipSkipped.join(', ')}</span>
           </div>
@@ -955,16 +1261,16 @@ export default function ImportWorkbench({
             {warnings.map((w, idx) => (
               <div
                 key={`${w.code}-${idx}`}
-                className={`flex items-start gap-2 p-2.5 rounded-lg border text-xs ${
+                className={`flex items-start gap-2 p-2.5 rounded-xl border text-xs ${
                   w.severity === 'warning'
-                    ? 'bg-amber-500/10 border-amber-400/30 text-amber-200'
-                    : 'bg-white/5 border-white/10 text-slate-300'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
                 }`}
               >
                 {w.severity === 'warning' ? (
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                 ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-500" />
                 )}
                 <span>{w.message}</span>
               </div>
@@ -972,13 +1278,222 @@ export default function ImportWorkbench({
           </div>
         )}
 
-        <div className="flex items-center gap-2 text-xs text-slate-400 pt-1">
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
+          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>
-            Local browser processing — uploaded skybox artwork stays in your browser memory and is never uploaded to Cloudflare or any external server.
+            100% private in your browser — your skybox images stay on your computer and are never uploaded anywhere.
           </span>
         </div>
       </div>
+
+      {/* Interactive Face Slot Import & Swap Dialog */}
+      {activeModalFace && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+          onClick={() => {
+            setActiveModalFace(null);
+            setStagedSlot(null);
+            setModalError(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="face-slot-modal-title"
+            className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50/80">
+              <div>
+                <h3
+                  id="face-slot-modal-title"
+                  className="font-display text-base font-semibold text-slate-900"
+                >
+                  Choose Image for {activeModalFace}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {FACE_FRIENDLY_META[activeModalFace].friendly} · {ROBLOX_PROPERTY_MAP[activeModalFace]} ({FACE_FRIENDLY_META[activeModalFace].hint})
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close face slot dialog"
+                onClick={() => {
+                  setActiveModalFace(null);
+                  setStagedSlot(null);
+                  setModalError(null);
+                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {/* Preview of staged file OR currently assigned file */}
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) void handleStageModalFile(f);
+                }}
+                className="rounded-2xl border-2 border-dashed border-indigo-200 bg-[#F8FAFF] p-4 flex flex-col items-center text-center gap-3"
+              >
+                <input
+                  ref={modalFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleStageModalFile(f);
+                    e.target.value = '';
+                  }}
+                />
+
+                {stagedSlot ? (
+                  <>
+                    <img
+                      src={stagedSlot.previewUrl}
+                      alt={`Staged preview for ${activeModalFace}`}
+                      className="w-32 h-32 rounded-xl object-cover border border-indigo-200 shadow-xs"
+                    />
+                    <div className="space-y-0.5 max-w-full">
+                      <div className="text-xs font-semibold text-slate-900 truncate">
+                        Ready to import: {stagedSlot.filename}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500">
+                        {stagedSlot.image.width}×{stagedSlot.image.height} px
+                      </div>
+                    </div>
+                  </>
+                ) : faceSlots[activeModalFace] ? (
+                  <>
+                    <img
+                      src={facePreviewUrls[activeModalFace]}
+                      alt={`Current ${activeModalFace} face`}
+                      className="w-28 h-28 rounded-xl object-cover border border-slate-200 shadow-xs"
+                    />
+                    <div className="space-y-0.5 max-w-full">
+                      <div className="text-xs font-medium text-slate-800 truncate">
+                        Current file: {faceSlots[activeModalFace]!.filename}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500">
+                        {faceSlots[activeModalFace]!.image.width}×{faceSlots[activeModalFace]!.image.height} px
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="py-4 space-y-1">
+                    <ImageIcon className="w-8 h-8 text-[#4F6EF7] mx-auto" />
+                    <div className="text-xs font-semibold text-slate-800">
+                      No image in {activeModalFace} yet
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Pick a PNG, JPG, or WebP file or drop it here
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => modalFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 transition-colors"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-[#4F6EF7]" />
+                    {stagedSlot || faceSlots[activeModalFace] ? 'Choose Different File' : 'Choose Image File'}
+                  </button>
+
+                  {stagedSlot && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSetSingleFace(activeModalFace, stagedSlot);
+                        setActiveModalFace(null);
+                        setStagedSlot(null);
+                        setModalError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] shadow-xs transition-colors"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Import Into {activeModalFace}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {modalError && (
+                <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                  {modalError}
+                </div>
+              )}
+
+              {/* Quick Orientation & Swap actions for this square */}
+              {faceSlots[activeModalFace] && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Adjust or Swap {activeModalFace}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearSingleFace(activeModalFace);
+                        setActiveModalFace(null);
+                        setStagedSlot(null);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 hover:text-rose-700"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Remove
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tf = faceTransforms[activeModalFace];
+                        onUpdateFaceTransform(activeModalFace, {
+                          ...tf,
+                          rotateDeg: ((tf.rotateDeg + 90) % 360) as 0 | 90 | 180 | 270,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 hover:bg-slate-100"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      Rotate 90°
+                    </button>
+                    <div className="flex-1 flex items-center gap-1.5">
+                      <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <select
+                        aria-label={`Swap ${activeModalFace} square with`}
+                        value={activeModalFace}
+                        onChange={(e) => {
+                          const target = e.target.value as FaceName;
+                          if (target !== activeModalFace) {
+                            onSwapFaces(activeModalFace, target);
+                            setActiveModalFace(null);
+                          }
+                        }}
+                        className="w-full px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700"
+                      >
+                        {FACE_ORDER.map((f) => (
+                          <option key={f} value={f}>
+                            {f === activeModalFace ? `Swap with another face...` : `Swap with ${f}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

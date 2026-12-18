@@ -76,16 +76,18 @@ export function createDefaultFaceTransforms(): Record<FaceName, FaceTransform> {
 
 export const SEAM_BLEND_PRESET_VALUES: Record<Exclude<SeamBlendPreset, 'custom'>, number> = {
   off: 0,
-  subtle: 0.025,
-  medium: 0.06,
+  subtle: 0.03,
+  medium: 0.08,
 };
+
+export const RECOMMENDED_SPHERICAL_WARP_K = -0.2;
 
 export function createDefaultSettings(): ConversionSettings {
   return {
     faceSize: 1024,
     seamBlendPreset: 'subtle',
     seamBlendBand: SEAM_BLEND_PRESET_VALUES.subtle,
-    angularWarpK: 0,
+    angularWarpK: RECOMMENDED_SPHERICAL_WARP_K,
     quality: 'bilinear',
     sourceConvention: 'roblox',
     targetConvention: 'roblox',

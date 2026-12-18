@@ -8,4 +8,10 @@
 
 html {
   scroll-behavior: smooth;
+  color-scheme: light;
+}
+
+button:focus:not(:focus-visible),
+[tabindex]:focus:not(:focus-visible) {
+  outline: none;
 }

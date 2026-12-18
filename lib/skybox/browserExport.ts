@@ -18,15 +18,29 @@ import {
   getCrossSlots,
 } from './io';
 
-const MAX_ZIP_BYTES = 150 * 1024 * 1024; // 150 MB archive safety guard
-const MAX_IMAGE_DIM = 8192;
+export const MAX_ZIP_BYTES = 150 * 1024 * 1024; // 150 MB compressed archive guard
+export const MAX_SINGLE_DECOMPRESSED_BYTES = 64 * 1024 * 1024; // 64 MB per decompressed ZIP entry
+export const MAX_TOTAL_DECOMPRESSED_ZIP_BYTES = 250 * 1024 * 1024; // 250 MB cumulative extracted file guard
+export const MAX_IMAGE_DIM = 8192;
+export const MAX_SINGLE_IMAGE_PIXELS = 4096 * 4096 * 2; // 33.5M px (~134 MB RGBA) supports 8192x4096 panoramas & 4096 faces
+export const MAX_TOTAL_ZIP_PIXELS = 6 * 4096 * 4096 + 4096 * 2048; // ~109M px (~436 MB RGBA)
 
 export async function decodeBlobToRgba(blob: Blob, label = 'image'): Promise<RgbaImage> {
+  if (blob.size > MAX_SINGLE_DECOMPRESSED_BYTES) {
+    throw new Error(
+      `${label} exceeds the ${Math.round(MAX_SINGLE_DECOMPRESSED_BYTES / (1024 * 1024))} MB extracted file size limit.`
+    );
+  }
   if (typeof createImageBitmap === 'function') {
     const bitmap = await createImageBitmap(blob);
     try {
       if (bitmap.width > MAX_IMAGE_DIM || bitmap.height > MAX_IMAGE_DIM) {
         throw new Error(`${label} exceeds maximum supported dimension (${MAX_IMAGE_DIM}px).`);
+      }
+      if (bitmap.width * bitmap.height > MAX_SINGLE_IMAGE_PIXELS) {
+        throw new Error(
+          `${label} (${bitmap.width}×${bitmap.height}) exceeds the ${(MAX_SINGLE_IMAGE_PIXELS / 1_000_000).toFixed(1)} MP pixel safety limit.`
+        );
       }
       const canvas = document.createElement('canvas');
       canvas.width = bitmap.width;
@@ -55,6 +69,12 @@ export async function decodeBlobToRgba(blob: Blob, label = 'image'): Promise<Rgb
       el.src = url;
     });
     const canvas = document.createElement('canvas');
+    if (img.naturalWidth > MAX_IMAGE_DIM || img.naturalHeight > MAX_IMAGE_DIM) {
+      throw new Error(`${label} exceeds maximum supported dimension (${MAX_IMAGE_DIM}px).`);
+    }
+    if (img.naturalWidth * img.naturalHeight > MAX_SINGLE_IMAGE_PIXELS) {
+      throw new Error(`${label} exceeds the pixel safety limit.`);
+    }
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext('2d');
@@ -170,6 +190,8 @@ export async function readSkyboxZip(file: File): Promise<{
 
   const images: ExtractedZipImage[] = [];
   const skippedFiles: string[] = [];
+  let cumulativeDecompressedBytes = 0;
+  let cumulativePixels = 0;
 
   for (const entry of entries) {
     const lower = entry.name.toLowerCase();
@@ -177,16 +199,51 @@ export async function readSkyboxZip(file: File): Promise<{
       skippedFiles.push(entry.name);
       continue;
     }
+
+    // Check ZIP header uncompressed size before allocating memory
+    const headerMeta = (entry as unknown as { _data?: { uncompressedSize?: number } })._data;
+    const declaredSize = typeof headerMeta?.uncompressedSize === 'number' ? headerMeta.uncompressedSize : 0;
+    if (declaredSize > MAX_SINGLE_DECOMPRESSED_BYTES) {
+      throw new Error(
+        `Entry "${entry.name}" decompresses to more than ${Math.round(MAX_SINGLE_DECOMPRESSED_BYTES / (1024 * 1024))} MB and was blocked for browser memory safety.`
+      );
+    }
+    if (cumulativeDecompressedBytes + declaredSize > MAX_TOTAL_DECOMPRESSED_ZIP_BYTES) {
+      throw new Error(
+        `ZIP archive exceeds ${Math.round(MAX_TOTAL_DECOMPRESSED_ZIP_BYTES / (1024 * 1024))} MB total decompressed data limit.`
+      );
+    }
+
     try {
       const blob = await entry.async('blob');
+      cumulativeDecompressedBytes += blob.size;
+      if (cumulativeDecompressedBytes > MAX_TOTAL_DECOMPRESSED_ZIP_BYTES) {
+        throw new Error(
+          `ZIP archive exceeds ${Math.round(MAX_TOTAL_DECOMPRESSED_ZIP_BYTES / (1024 * 1024))} MB total extracted size limit.`
+        );
+      }
+
       const rgba = await decodeBlobToRgba(blob, entry.name);
+      cumulativePixels += rgba.width * rgba.height;
+      if (cumulativePixels > MAX_TOTAL_ZIP_PIXELS) {
+        throw new Error(
+          `ZIP archive exceeds the total decoded pixel budget (${Math.round(MAX_TOTAL_ZIP_PIXELS / 1_000_000)} MP / ~${Math.round((MAX_TOTAL_ZIP_PIXELS * 4) / (1024 * 1024))} MB RGBA).`
+        );
+      }
+
       const detection = detectFaceFromFilename(entry.name);
       images.push({
         filename: entry.name.split('/').pop() ?? entry.name,
         image: rgba,
         detection,
       });
-    } catch {
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        /(limit|budget|blocked|exceeds)/i.test(err.message)
+      ) {
+        throw err;
+      }
       skippedFiles.push(`${entry.name} (corrupt or unsupported image)`);
     }
   }
