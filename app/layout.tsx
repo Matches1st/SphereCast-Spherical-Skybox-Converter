@@ -5,6 +5,13 @@ export const metadata: Metadata = {
   title: 'SphereCast — Spherical Skybox Converter for Roblox',
   description:
     'Convert six-face Roblox cubemap skyboxes, cubemap cross sheets, and 2:1 panoramas into seam-checked spherical projections in the browser.',
+  icons: {
+    icon: [
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.png', type: 'image/png' },
+    ],
+    apple: '/favicon.png',
+  },
   openGraph: {
     title: 'SphereCast — Spherical Skybox Converter for Roblox',
     description:

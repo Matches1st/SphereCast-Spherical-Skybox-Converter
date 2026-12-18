@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import { MotionConfig, motion } from 'motion/react';
 import { Archive, Compass, Globe, Layers, Sparkles } from 'lucide-react';
 import ImportWorkbench, { UploadedFaceSlot } from './ImportWorkbench';
@@ -462,9 +463,17 @@ export default function SkyboxStudio() {
           <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
             <a
               href="#top"
-              className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
             >
-              SphereCast
+              <Image
+                src="/favicon.svg"
+                alt="SphereCast logo"
+                width={30}
+                height={30}
+                referrerPolicy="no-referrer"
+                className="w-7.5 h-7.5 rounded-lg border border-slate-200/80 shrink-0"
+              />
+              <span>SphereCast</span>
             </a>
 
             <nav
