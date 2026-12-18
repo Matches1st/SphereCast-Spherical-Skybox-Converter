@@ -70,7 +70,7 @@ interface ImportWorkbenchProps {
   onUpdateFaceTransform: (face: FaceName, next: FaceTransform) => void;
   onResetTransforms: () => void;
   onLoadEquirectangular: (master: RgbaImage, label: string, warnings: PreflightWarning[]) => void;
-  onLoadSample: (sampleId: 'purple_night' | 'calibration') => void;
+  onLoadSample: (sampleId: 'sphere_reference' | 'calibration') => void;
   onResetWorkspace: () => void;
 }
 
@@ -694,12 +694,12 @@ export default function ImportWorkbench({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
                     <button
                       type="button"
-                      onClick={() => onLoadSample('purple_night')}
+                      onClick={() => onLoadSample('sphere_reference')}
                       className="w-full inline-flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium bg-indigo-50 text-[#4F6EF7] border border-indigo-200 hover:bg-indigo-100 transition-colors"
                     >
                       <span className="inline-flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        Purple Night Skybox (V4)
+                        <Globe className="w-3.5 h-3.5" />
+                        Built-in Skybox Pack
                       </span>
                       <span className="font-mono text-[11px]">1024px</span>
                     </button>
@@ -724,27 +724,27 @@ export default function ImportWorkbench({
         {/* Sample Packs Tab */}
         {tab === 'samples' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-5 rounded-2xl bg-[#F8FAFF] border border-indigo-100 flex flex-col justify-between gap-3">
+            <div className="p-5 rounded-2xl bg-[#F8FAFF] border border-indigo-200 flex flex-col justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Sparkles className="w-4 h-4 text-[#4F6EF7] shrink-0" />
-                  Purple Night Skybox (V4 Source Pack)
+                  <Globe className="w-4 h-4 text-[#4F6EF7] shrink-0" />
+                  Built-in Skybox Pack
                 </div>
                 <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                  Real 6-face 1024×1024 Roblox skybox with subtle edge disagreements. Converts into a smooth 2:1 spherical master and 6 seam-matched PNGs.
+                  Included 6-face PNG/WebP skybox (Images_FRONT, LEFT3, BACK, RIGHT, UP, DOWN) ready for Sphere Mode or Classic projection.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] font-mono text-slate-500">6 × 1024px PNG · Roblox</span>
+                <span className="text-[11px] font-mono text-slate-500">6 × 1024px · Sphere Mode</span>
                 <button
                   type="button"
                   onClick={() => {
-                    onLoadSample('purple_night');
+                    onLoadSample('sphere_reference');
                     setTab('six_faces');
                   }}
                   className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap shrink-0"
                 >
-                  Load Purple Night
+                  Load Built-in Skybox
                 </button>
               </div>
             </div>
@@ -756,7 +756,7 @@ export default function ImportWorkbench({
                   Directional Calibration Grid
                 </div>
                 <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                  Color-coded test environment (Front=Coral, Back=Cyan, Left=Green, Right=Amber, Up=Blue, Down=Violet) with 30° spherical rings to check directions and corners.
+                  Color-coded spherical calibration shell (Front=Coral, Back=Cyan, Left=Green, Right=Amber, Up=Blue, Down=Violet) with continuous 30° rings and polar bullseyes matched to the active mode.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

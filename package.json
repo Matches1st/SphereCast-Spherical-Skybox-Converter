@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "tsx --test lib/skybox/projection.test.ts lib/skybox/io.test.ts",
+    "test": "tsx --test lib/skybox/projection.test.ts lib/skybox/io.test.ts lib/skybox/sphereMode.test.ts",
     "clean": "next clean"
   },
   "dependencies": {

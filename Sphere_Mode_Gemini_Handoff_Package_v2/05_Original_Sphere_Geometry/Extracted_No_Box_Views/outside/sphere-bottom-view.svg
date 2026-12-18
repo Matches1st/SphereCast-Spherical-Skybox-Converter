@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" fill="#FFFFFF" />
+  <circle cx="512" cy="512" r="368.64" fill="#FFFFFF" />
+  <circle cx="512" cy="512" r="368.64" fill="none" stroke="#000000" stroke-width="3.93" />
+  <circle cx="512" cy="512" r="276.48" fill="none" stroke="#000000" stroke-width="3.93" />
+  <line x1="707.5" y1="707.5" x2="772.67" y2="772.67" stroke="#000000" stroke-width="3.93" stroke-linecap="round" />
+  <line x1="316.5" y1="707.5" x2="251.33" y2="772.67" stroke="#000000" stroke-width="3.93" stroke-linecap="round" />
+  <line x1="316.5" y1="316.5" x2="251.33" y2="251.33" stroke="#000000" stroke-width="3.93" stroke-linecap="round" />
+  <line x1="707.5" y1="316.5" x2="772.67" y2="251.33" stroke="#000000" stroke-width="3.93" stroke-linecap="round" />
+  <rect x="422.55" y="469.9" width="178.9" height="84.21" rx="13.42" fill="#FFFFFF" stroke="#0A0A0A" stroke-width="4.47" />
+  <text x="512" y="512" fill="#0A0A0A" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="34.58" font-weight="700" text-anchor="middle" dominant-baseline="central">BOTTOM</text>
+</svg>

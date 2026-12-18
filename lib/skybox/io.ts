@@ -1,4 +1,10 @@
 import {
+  SPHERE_BELT_SECTOR_BOUNDARIES_DEG,
+  SPHERE_CAP_COS,
+  SPHERE_CAP_LAT_DEG,
+  mappingRotationToQuaternion,
+} from './sphereMode';
+import {
   ConventionId,
   CrossLayoutId,
   CubemapFaces,
@@ -8,6 +14,8 @@ import {
   ROBLOX_PROPERTY_MAP,
   RgbaImage,
   SeamReport,
+  SphereModeSettings,
+  SpherePatchBoundaryReport,
 } from './types';
 
 export interface FaceDetectionResult {
@@ -74,10 +82,23 @@ export function detectFaceFromFilename(filename: string): FaceDetectionResult {
   let matchedToken: string | undefined;
 
   for (const token of meaningfulTokens) {
+    let exactFound = false;
     for (const rule of TOKEN_FACE_RULES) {
       if (rule.exact.includes(token)) {
         matchedFaces.add(rule.face);
         matchedToken = token;
+        exactFound = true;
+      }
+    }
+    if (!exactFound) {
+      const baseAlpha = token.replace(/\d+$/, '');
+      if (baseAlpha && baseAlpha !== token) {
+        for (const rule of TOKEN_FACE_RULES) {
+          if (rule.exact.includes(baseAlpha)) {
+            matchedFaces.add(rule.face);
+            matchedToken = token;
+          }
+        }
       }
     }
   }
@@ -505,3 +526,190 @@ NOTE
 A 0-delta boundary result verifies exact RGB agreement along touching image borders, not a guarantee of invisible seams in every engine context. Texture filtering, interior sky gradients, and lighting/Atmosphere settings in Roblox Studio can still affect perceived continuity. Always inspect in Roblox Studio for final verification.
 `;
 }
+
+export function formatSphereMappingJson(
+  sourceFilenames: Partial<Record<FaceName, string>>,
+  settings: SphereModeSettings
+): string {
+  const quat = mappingRotationToQuaternion(settings.mappingRotation);
+  return JSON.stringify(
+    {
+      mode: 'Sphere Mode',
+      RobloxPropertyMap: ROBLOX_PROPERTY_MAP,
+      SphereBandAssignment: {
+        FRONT: {
+          label: 'SOUTH',
+          '+Z': true,
+          source: sourceFilenames.FRONT ?? 'FRONT',
+          azimuth_center_degrees: 0,
+        },
+        LEFT: {
+          label: 'EAST',
+          '+X': true,
+          source: sourceFilenames.LEFT ?? 'LEFT',
+          azimuth_center_degrees: 90,
+        },
+        BACK: {
+          label: 'NORTH',
+          '-Z': true,
+          source: sourceFilenames.BACK ?? 'BACK',
+          azimuth_center_degrees: 180,
+        },
+        RIGHT: {
+          label: 'WEST',
+          '-X': true,
+          source: sourceFilenames.RIGHT ?? 'RIGHT',
+          azimuth_center_degrees: 270,
+        },
+        UP: {
+          label: 'TOP',
+          '+Y': true,
+          source: sourceFilenames.UP ?? 'UP',
+        },
+        DOWN: {
+          label: 'BOTTOM',
+          '-Y': true,
+          source: sourceFilenames.DOWN ?? 'DOWN',
+        },
+      },
+      mapping_rotation: {
+        yaw_degrees: settings.mappingRotation.yawDeg,
+        pitch_degrees: settings.mappingRotation.pitchDeg,
+        roll_degrees: settings.mappingRotation.rollDeg,
+        euler_order: 'YXZ (qYaw(Y) * qPitch(X) * qRoll(Z))',
+        quaternion_xyzw: quat,
+      },
+      geometry: {
+        polar_cap_projected_radius_fraction: SPHERE_CAP_COS,
+        polar_cap_latitude_degrees: SPHERE_CAP_LAT_DEG,
+        longitude_boundaries_degrees: [...SPHERE_BELT_SECTOR_BOUNDARIES_DEG],
+      },
+    },
+    null,
+    2
+  );
+}
+
+export function formatSphereSeamReportJson(
+  seamReport: SeamReport,
+  patchReport: SpherePatchBoundaryReport,
+  sourceFilenames: Partial<Record<FaceName, string>>,
+  settings: SphereModeSettings
+): string {
+  return JSON.stringify(
+    {
+      mode: 'Sphere Mode',
+      source_faces: {
+        FRONT: sourceFilenames.FRONT ?? 'FRONT',
+        BACK: sourceFilenames.BACK ?? 'BACK',
+        LEFT: sourceFilenames.LEFT ?? 'LEFT',
+        RIGHT: sourceFilenames.RIGHT ?? 'RIGHT',
+        UP: sourceFilenames.UP ?? 'UP',
+        DOWN: sourceFilenames.DOWN ?? 'DOWN',
+      },
+      sphere_geometry: {
+        latitude_boundaries_degrees: [-SPHERE_CAP_LAT_DEG, SPHERE_CAP_LAT_DEG],
+        polar_cap_projected_radius_fraction: SPHERE_CAP_COS,
+        longitude_boundaries_degrees: [...SPHERE_BELT_SECTOR_BOUNDARIES_DEG],
+        side_patch_centers: {
+          FRONT_SOUTH: 0,
+          LEFT_EAST: 90,
+          BACK_NORTH: 180,
+          RIGHT_WEST: 270,
+        },
+      },
+      mapping_rotation_degrees: {
+        yaw: settings.mappingRotation.yawDeg,
+        pitch: settings.mappingRotation.pitchDeg,
+        roll: settings.mappingRotation.rollDeg,
+      },
+      capture: {
+        size_px: seamReport.faceSize,
+        field_of_view_degrees: 90,
+        camera_position: 'exact sphere center',
+        convention: seamReport.convention,
+        quality: settings.quality,
+        projection: 'perspective rectilinear 90-degree cubemap',
+      },
+      color_processing: {
+        brightness_adjustment: 0,
+        contrast_adjustment: 0,
+        saturation_adjustment: 0,
+        hue_adjustment: 0,
+        gamma_adjustment: 0,
+        tone_mapping: 'none',
+        resampling:
+          settings.quality === 'supersampled'
+            ? '4x RGSS supersampled bilinear interpolation; color-locked (zero color grading)'
+            : 'bilinear interpolation only; color-locked (zero color grading)',
+      },
+      seam_validation: {
+        edge_pairs_checked: seamReport.edgePairsChecked,
+        max_rgb_channel_difference: seamReport.maxChannelDifference,
+        mean_rgb_channel_difference: Number(seamReport.meanChannelDifference.toFixed(6)),
+        mismatched_edge_pixels: seamReport.mismatchedPixelsTotal,
+        joins: seamReport.joins.map((j) => ({
+          edge_a: `${j.faceA}.${j.edgeA}`,
+          edge_b: `${j.faceB}.${j.edgeB}`,
+          reversed: j.reversed,
+          max_rgb_channel_difference: j.maxChannelDiff,
+          mean_rgb_channel_difference: Number(j.meanChannelDiff.toFixed(6)),
+          mismatched_pixels: j.mismatchedPixels,
+        })),
+      },
+      sphere_patch_boundary_validation: {
+        boundary_pairs_checked: patchReport.boundaryPairsChecked,
+        max_rgb_channel_difference: patchReport.maxChannelDifference,
+        mean_rgb_channel_difference: Number(patchReport.meanChannelDifference.toFixed(6)),
+        note: 'Difference measured across original source patch borders before projection; Sphere Mode preserves source artwork without blending.',
+        joins: patchReport.joins.map((p) => ({
+          patch_a: `${p.patchA}.${p.edgeA}`,
+          patch_b: `${p.patchB}.${p.edgeB}`,
+          reversed: p.reversed,
+          max_rgb_channel_difference: p.maxChannelDiff,
+          mean_rgb_channel_difference: Number(p.meanChannelDiff.toFixed(6)),
+          pixels_with_any_channel_difference: p.pixelsWithDiff,
+        })),
+      },
+    },
+    null,
+    2
+  );
+}
+
+export function generateSphereExportReadme(
+  prefix: string,
+  seamReport: SeamReport,
+  patchReport: SpherePatchBoundaryReport,
+  settings: SphereModeSettings
+): string {
+  return `${prefix.toUpperCase()} — SPHERE MODE ROBLOX SKYBOX
+=========================================
+
+CONTENTS
+Six standalone ${seamReport.faceSize} x ${seamReport.faceSize} PNG files for Roblox Skybox properties.
+No MeshPart, model, script, plugin, or runtime setup is required.
+
+ROBLOX SKY PROPERTIES
+${formatRobloxPropertyMap(prefix)}
+
+Do not rotate the images after extracting them.
+
+SPHERE GEOMETRY
+- Polar caps (UP / DOWN): latitude >= +${SPHERE_CAP_LAT_DEG.toFixed(6)}° and <= -${SPHERE_CAP_LAT_DEG.toFixed(6)}° (0.75 R projected boundary).
+- Belt sectors: 45°, 135°, 225°, 315° centered on FRONT/SOUTH (+Z), LEFT/EAST (+X), BACK/NORTH (-Z), RIGHT/WEST (-X).
+- Mapping rotation: Yaw ${settings.mappingRotation.yawDeg.toFixed(2)}°, Pitch ${settings.mappingRotation.pitchDeg.toFixed(2)}°, Roll ${settings.mappingRotation.rollDeg.toFixed(2)}°.
+- Capture camera: exact sphere center, 90-degree rectilinear FOV (${settings.targetConvention} convention, ${settings.quality} resampling).
+
+COLOR PRESERVATION
+- Color-locked pipeline: zero brightness, contrast, saturation, hue, gamma, exposure, or tone-mapping adjustments.
+- Alpha handling: ${settings.alphaMode}.
+
+VALIDATION SUMMARY
+- Output cubemap 12-edge border check: Max RGB diff = ${seamReport.maxChannelDifference}, Mismatched pixels = ${seamReport.mismatchedPixelsTotal}.
+- Source 12-patch boundary check (unblended source borders): Max RGB diff = ${patchReport.maxChannelDifference}, Mean RGB diff = ${patchReport.meanChannelDifference.toFixed(4)}.
+
+Note: Output border agreement checks touching PNG edges offline; always inspect lighting and filtering inside Roblox Studio.
+`;
+}
+

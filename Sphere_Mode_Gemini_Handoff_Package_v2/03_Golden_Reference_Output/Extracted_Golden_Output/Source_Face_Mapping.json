@@ -1,0 +1,46 @@
+{
+  "RobloxPropertyMap": {
+    "FRONT": "SkyboxFt",
+    "BACK": "SkyboxBk",
+    "LEFT": "SkyboxLf",
+    "RIGHT": "SkyboxRt",
+    "UP": "SkyboxUp",
+    "DOWN": "SkyboxDn"
+  },
+  "SphereBandAssignment": {
+    "FRONT": {
+      "label": "SOUTH",
+      "+Z": true,
+      "source": "Images_FRONT (1).png",
+      "azimuth_center_degrees": 0
+    },
+    "LEFT": {
+      "label": "EAST",
+      "+X": true,
+      "source": "Images_LEFT3.webp",
+      "azimuth_center_degrees": 90
+    },
+    "BACK": {
+      "label": "NORTH",
+      "-Z": true,
+      "source": "Images_BACK.webp",
+      "azimuth_center_degrees": 180
+    },
+    "RIGHT": {
+      "label": "WEST",
+      "-X": true,
+      "source": "Images_RIGHT.webp",
+      "azimuth_center_degrees": 270
+    },
+    "UP": {
+      "label": "TOP",
+      "+Y": true,
+      "source": "Images_UP.webp"
+    },
+    "DOWN": {
+      "label": "BOTTOM",
+      "-Y": true,
+      "source": "Images_DOWN.webp"
+    }
+  }
+}

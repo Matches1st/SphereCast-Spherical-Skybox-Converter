@@ -1,0 +1,1 @@
+These images are visual guidance for Gemini. The Sphere Mode diagrams explain polar-cap geometry, belt sectors, capture rays, mapping rotation, preview layout and the optional animation. The SphereMode_* files are from the user's approved golden output. Overlays/outlines shown in diagrams are explanatory preview elements only; do not bake them into source or exported pixels.

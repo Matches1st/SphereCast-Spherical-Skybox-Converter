@@ -4,13 +4,22 @@ import {
   convertCubemapPipeline,
   equirectangularToCubemap,
 } from './projection';
-import { ConversionSettings, CubemapFaces, RgbaImage, SeamReport } from './types';
+import { convertSphereModePipeline } from './sphereMode';
+import {
+  ConversionSettings,
+  CubemapFaces,
+  RgbaImage,
+  SeamReport,
+  SphereModeSettings,
+  SpherePatchBoundaryReport,
+} from './types';
 import type { WorkerRequest, WorkerResponse } from './skybox.worker';
 
 export interface ConversionResult {
   master: RgbaImage;
   outputFaces: CubemapFaces;
   seamReport: SeamReport;
+  patchBoundaryReport?: SpherePatchBoundaryReport;
 }
 
 export interface ProgressEvent {
@@ -169,6 +178,64 @@ export class SkyboxConversionRunner {
         type: 'convert_equirect',
         jobId,
         sourceMaster,
+        settings,
+      };
+      worker.postMessage(req);
+    });
+  }
+
+  public async runFromSphereMode(
+    sourceFaces: CubemapFaces,
+    settings: SphereModeSettings,
+    onProgress?: (ev: ProgressEvent) => void
+  ): Promise<ConversionResult> {
+    const jobId = ++this.activeJobId;
+    const worker = this.ensureWorker();
+
+    if (!worker) {
+      return convertSphereModePipeline(sourceFaces, settings, {
+        onStage: (stage, progress) => onProgress?.({ stage, progress }),
+        shouldCancel: () => this.activeJobId !== jobId,
+      });
+    }
+
+    return new Promise<ConversionResult>((resolve, reject) => {
+      const handleMessage = (ev: MessageEvent<WorkerResponse>) => {
+        const msg = ev.data;
+        if (msg.jobId !== jobId) return;
+        if (msg.type === 'progress') {
+          onProgress?.({ stage: msg.stage, progress: msg.progress });
+        } else if (msg.type === 'complete') {
+          cleanup();
+          resolve({
+            master: msg.master,
+            outputFaces: msg.outputFaces,
+            seamReport: msg.seamReport,
+            patchBoundaryReport: msg.patchBoundaryReport,
+          });
+        } else if (msg.type === 'error') {
+          cleanup();
+          reject(new Error(msg.error));
+        }
+      };
+
+      const handleError = (err: ErrorEvent) => {
+        cleanup();
+        reject(new Error(err.message || 'Web Worker error'));
+      };
+
+      const cleanup = () => {
+        worker.removeEventListener('message', handleMessage);
+        worker.removeEventListener('error', handleError);
+      };
+
+      worker.addEventListener('message', handleMessage);
+      worker.addEventListener('error', handleError);
+
+      const req: WorkerRequest = {
+        type: 'convert_sphere',
+        jobId,
+        sourceFaces,
         settings,
       };
       worker.postMessage(req);

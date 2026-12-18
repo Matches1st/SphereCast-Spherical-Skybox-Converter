@@ -141,3 +141,60 @@ export interface PreflightWarning {
   message: string;
   face?: FaceName;
 }
+
+export type ConversionMode = 'classic' | 'sphere';
+
+export interface MappingRotation {
+  yawDeg: number;   // -180 to +180 around +Y
+  pitchDeg: number; // -90 to +90 around +X
+  rollDeg: number;  // -180 to +180 around +Z
+}
+
+export function createDefaultMappingRotation(): MappingRotation {
+  return { yawDeg: 0, pitchDeg: 0, rollDeg: 0 };
+}
+
+export interface SphereModeSettings {
+  faceSize: 512 | 1024 | 2048 | 4096;
+  quality: ResamplingQuality;
+  targetConvention: ConventionId;
+  alphaMode: AlphaMode;
+  flattenColor: string;
+  filenamePrefix: string;
+  faceTransforms: Record<FaceName, FaceTransform>;
+  mappingRotation: MappingRotation;
+}
+
+export function createDefaultSphereModeSettings(): SphereModeSettings {
+  return {
+    faceSize: 1024,
+    quality: 'bilinear',
+    targetConvention: 'roblox',
+    alphaMode: 'preserve',
+    flattenColor: '#0B0E14',
+    filenamePrefix: 'SphereMode',
+    faceTransforms: createDefaultFaceTransforms(),
+    mappingRotation: createDefaultMappingRotation(),
+  };
+}
+
+export interface PatchBoundaryJoinReport {
+  id: string;
+  patchA: FaceName;
+  edgeA: EdgeSide;
+  patchB: FaceName;
+  edgeB: EdgeSide;
+  reversed: boolean;
+  maxChannelDiff: number;
+  meanChannelDiff: number;
+  pixelsWithDiff: number;
+}
+
+export interface SpherePatchBoundaryReport {
+  boundaryPairsChecked: number;
+  maxChannelDifference: number;
+  meanChannelDifference: number;
+  totalPixelsWithDiff: number;
+  joins: PatchBoundaryJoinReport[];
+}
+

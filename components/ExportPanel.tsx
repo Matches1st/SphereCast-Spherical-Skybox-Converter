@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Archive, Check, Copy, Download, FileText, Globe, Grid2X2, Info } from 'lucide-react';
 import {
   buildAndDownloadSkyboxZip,
+  buildAndDownloadSphereZip,
   renderCrossPreviewBlob,
   rgbaToPngBlob,
   rgbaToPreviewDataUrl,
@@ -14,8 +15,11 @@ import {
   formatOutputFilename,
   formatRobloxPropertyMap,
   formatSeamReportJson,
+  formatSphereMappingJson,
+  formatSphereSeamReportJson,
 } from '@/lib/skybox/io';
 import {
+  ConversionMode,
   ConversionSettings,
   CubemapFaces,
   FACE_ORDER,
@@ -23,6 +27,8 @@ import {
   ROBLOX_PROPERTY_MAP,
   RgbaImage,
   SeamReport,
+  SphereModeSettings,
+  SpherePatchBoundaryReport,
 } from '@/lib/skybox/types';
 
 interface ExportPanelProps {
@@ -30,6 +36,10 @@ interface ExportPanelProps {
   master: RgbaImage | null;
   seamReport: SeamReport | null;
   settings: ConversionSettings;
+  conversionMode?: ConversionMode;
+  sphereSettings?: SphereModeSettings;
+  patchBoundaryReport?: SpherePatchBoundaryReport | null;
+  sourceFilenames?: Partial<Record<FaceName, string>>;
   hasPendingChanges?: boolean;
   onApplyAndConvert?: () => void;
 }
@@ -39,11 +49,20 @@ export default function ExportPanel({
   master,
   seamReport,
   settings,
+  conversionMode = 'classic',
+  sphereSettings,
+  patchBoundaryReport = null,
+  sourceFilenames = {},
   hasPendingChanges = false,
   onApplyAndConvert,
 }: ExportPanelProps) {
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [copiedMap, setCopiedMap] = useState(false);
+
+  const isSphere = conversionMode === 'sphere' && Boolean(sphereSettings);
+  const activePrefix = isSphere && sphereSettings ? sphereSettings.filenamePrefix : settings.filenamePrefix;
+  const activeFaceSize = isSphere && sphereSettings ? sphereSettings.faceSize : settings.faceSize;
+  const blockStaleDownloads = isSphere && hasPendingChanges;
 
   const previews = useMemo(() => {
     if (!outputFaces) return null;
@@ -55,24 +74,34 @@ export default function ExportPanel({
   }, [outputFaces]);
 
   const robloxPropertyText = useMemo(
-    () => formatRobloxPropertyMap(settings.filenamePrefix),
-    [settings.filenamePrefix]
+    () => formatRobloxPropertyMap(activePrefix),
+    [activePrefix]
   );
 
   const handleDownloadZip = async () => {
-    if (!outputFaces || !seamReport) return;
+    if (!outputFaces || !seamReport || blockStaleDownloads) return;
     setDownloadingZip(true);
     try {
-      await buildAndDownloadSkyboxZip(outputFaces, seamReport, settings);
+      if (isSphere && sphereSettings && patchBoundaryReport) {
+        await buildAndDownloadSphereZip(
+          outputFaces,
+          seamReport,
+          patchBoundaryReport,
+          sourceFilenames,
+          sphereSettings
+        );
+      } else {
+        await buildAndDownloadSkyboxZip(outputFaces, seamReport, settings);
+      }
     } finally {
       setDownloadingZip(false);
     }
   };
 
   const handleDownloadFace = async (face: FaceName) => {
-    if (!outputFaces) return;
+    if (!outputFaces || blockStaleDownloads) return;
     const blob = await rgbaToPngBlob(outputFaces[face]);
-    triggerBlobDownload(blob, formatOutputFilename(settings.filenamePrefix, face));
+    triggerBlobDownload(blob, formatOutputFilename(activePrefix, face));
   };
 
   const handleCopyMap = async () => {
@@ -125,14 +154,14 @@ export default function ExportPanel({
             4. Download Your 6 Roblox PNGs
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Ready-to-upload {settings.faceSize}×{settings.faceSize} square textures — no scripts, meshes, or plugins needed in Roblox Studio.
+            Ready-to-upload {activeFaceSize}×{activeFaceSize} square textures — no scripts, meshes, or plugins needed in Roblox Studio.
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleDownloadZip}
-          disabled={downloadingZip || !seamReport}
+          disabled={downloadingZip || !seamReport || blockStaleDownloads}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 shadow-xs"
         >
           <Archive className="w-4 h-4" />
@@ -149,7 +178,9 @@ export default function ExportPanel({
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
               <span>
-                You changed conversion settings since the last run. Exports below currently reflect your previous conversion ({settings.faceSize}×{settings.faceSize}, k = {settings.angularWarpK.toFixed(2)}).
+                {isSphere
+                  ? 'You changed Sphere Mode settings or Mapping Rotation since the last reprojection. Stale downloads are paused until you Apply & Reproject.'
+                  : `You changed conversion settings since the last run. Exports below currently reflect your previous conversion (${settings.faceSize}×${settings.faceSize}, k = ${settings.angularWarpK.toFixed(2)}).`}
               </span>
             </div>
             {onApplyAndConvert && (
@@ -158,7 +189,7 @@ export default function ExportPanel({
                 onClick={onApplyAndConvert}
                 className="px-3 py-1.5 rounded-lg bg-amber-500 text-white font-semibold hover:bg-amber-600 transition-colors whitespace-nowrap shrink-0"
               >
-                Apply Changes &amp; Update Exports
+                {isSphere ? 'Apply & Reproject' : 'Apply Changes & Update Exports'}
               </button>
             )}
           </div>
@@ -167,7 +198,7 @@ export default function ExportPanel({
         {/* 6 Individual Face Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           {FACE_ORDER.map((face) => {
-            const filename = formatOutputFilename(settings.filenamePrefix, face);
+            const filename = formatOutputFilename(activePrefix, face);
             const img = outputFaces[face];
             return (
               <div
@@ -198,8 +229,9 @@ export default function ExportPanel({
 
                 <button
                   type="button"
+                  disabled={blockStaleDownloads}
                   onClick={() => handleDownloadFace(face)}
-                  className="mt-auto w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium bg-white text-slate-800 border border-slate-200 hover:border-[#4F6EF7] hover:text-[#4F6EF7] transition-colors whitespace-nowrap"
+                  className="mt-auto w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium bg-white text-slate-800 border border-slate-200 hover:border-[#4F6EF7] hover:text-[#4F6EF7] disabled:opacity-45 transition-colors whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download PNG
@@ -251,25 +283,27 @@ export default function ExportPanel({
                 Optional Master &amp; Report Downloads
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Also included inside the ZIP archive alongside README.txt and SEAM_CHECK.txt.
+                {isSphere
+                  ? 'Also included inside the ZIP archive alongside README_SphereMode.txt, Source_Face_Mapping.json, and SphereMode_Seam_Report.json.'
+                  : 'Also included inside the ZIP archive alongside README.txt and SEAM_CHECK.txt.'}
               </p>
             </div>
 
             <div className="space-y-2">
               <button
                 type="button"
-                disabled={!master}
+                disabled={!master || blockStaleDownloads}
                 onClick={async () => {
-                  if (!master) return;
+                  if (!master || blockStaleDownloads) return;
                   const blob = await rgbaToPngBlob(master);
                   const clean =
-                    settings.filenamePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
+                    activePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
                   triggerBlobDownload(
                     blob,
                     `${clean}_Spherical_Master_${master.width}x${master.height}.png`
                   );
                 }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs text-slate-800 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 disabled:opacity-45 text-xs text-slate-800 transition-colors"
               >
                 <span className="inline-flex items-center gap-2 font-medium">
                   <Globe className="w-3.5 h-3.5 text-[#4F6EF7]" />
@@ -282,7 +316,9 @@ export default function ExportPanel({
 
               <button
                 type="button"
+                disabled={blockStaleDownloads}
                 onClick={async () => {
+                  if (blockStaleDownloads) return;
                   const blob = await renderCrossPreviewBlob(
                     outputFaces,
                     '4x3_horizontal',
@@ -290,10 +326,10 @@ export default function ExportPanel({
                     384
                   );
                   const clean =
-                    settings.filenamePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
+                    activePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
                   triggerBlobDownload(blob, `${clean}_Cubemap_Cross.png`);
                 }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs text-slate-800 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 disabled:opacity-45 text-xs text-slate-800 transition-colors"
               >
                 <span className="inline-flex items-center gap-2 font-medium">
                   <Grid2X2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -304,25 +340,66 @@ export default function ExportPanel({
 
               <button
                 type="button"
-                disabled={!seamReport}
+                disabled={!seamReport || blockStaleDownloads}
                 onClick={() => {
-                  if (!seamReport) return;
+                  if (!seamReport || blockStaleDownloads) return;
                   const clean =
-                    settings.filenamePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
-                  triggerTextDownload(
-                    formatSeamReportJson(seamReport),
-                    `${clean}_SEAM_CHECK.txt`,
-                    'application/json'
-                  );
+                    activePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
+                  if (isSphere && sphereSettings && patchBoundaryReport) {
+                    triggerTextDownload(
+                      formatSphereSeamReportJson(
+                        seamReport,
+                        patchBoundaryReport,
+                        sourceFilenames,
+                        sphereSettings
+                      ),
+                      `${clean}_SphereMode_Seam_Report.json`,
+                      'application/json'
+                    );
+                  } else {
+                    triggerTextDownload(
+                      formatSeamReportJson(seamReport),
+                      `${clean}_SEAM_CHECK.txt`,
+                      'application/json'
+                    );
+                  }
                 }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-xs text-slate-800 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 disabled:opacity-45 text-xs text-slate-800 transition-colors"
               >
                 <span className="inline-flex items-center gap-2 font-medium">
                   <FileText className="w-3.5 h-3.5 text-amber-600" />
-                  12-Edge Seam Verification Report
+                  {isSphere
+                    ? 'SphereMode_Seam_Report.json'
+                    : '12-Edge Seam Verification Report'}
                 </span>
-                <span className="font-mono text-slate-500">JSON / TXT</span>
+                <span className="font-mono text-slate-500">
+                  {isSphere ? 'JSON' : 'JSON / TXT'}
+                </span>
               </button>
+
+              {isSphere && sphereSettings && (
+                <button
+                  type="button"
+                  disabled={blockStaleDownloads}
+                  onClick={() => {
+                    if (blockStaleDownloads) return;
+                    const clean =
+                      activePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'SphereMode';
+                    triggerTextDownload(
+                      formatSphereMappingJson(sourceFilenames, sphereSettings),
+                      `${clean}_Source_Face_Mapping.json`,
+                      'application/json'
+                    );
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 disabled:opacity-45 text-xs text-slate-800 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                    Source_Face_Mapping.json
+                  </span>
+                  <span className="font-mono text-slate-500">JSON</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

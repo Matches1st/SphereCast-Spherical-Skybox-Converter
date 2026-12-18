@@ -7,6 +7,8 @@ import {
   FaceName,
   RgbaImage,
   SeamReport,
+  SphereModeSettings,
+  SpherePatchBoundaryReport,
 } from './types';
 import {
   CrossPresetOrder,
@@ -14,7 +16,10 @@ import {
   FaceDetectionResult,
   formatOutputFilename,
   formatSeamReportJson,
+  formatSphereMappingJson,
+  formatSphereSeamReportJson,
   generateExportReadme,
+  generateSphereExportReadme,
   getCrossSlots,
   MAX_IMAGE_DIM,
   MAX_SINGLE_DECOMPRESSED_BYTES,
@@ -292,6 +297,40 @@ export async function buildAndDownloadSkyboxZip(
 
   const cleanPrefix = settings.filenamePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
   triggerBlobDownload(zipBlob, `${cleanPrefix}_Roblox_Spherical.zip`);
+}
+
+export async function buildAndDownloadSphereZip(
+  outputFaces: CubemapFaces,
+  seamReport: SeamReport,
+  patchReport: SpherePatchBoundaryReport,
+  sourceFilenames: Partial<Record<FaceName, string>>,
+  settings: SphereModeSettings
+): Promise<void> {
+  const zip = new JSZip();
+
+  for (const face of FACE_ORDER) {
+    const blob = await rgbaToPngBlob(outputFaces[face]);
+    zip.file(formatOutputFilename(settings.filenamePrefix, face), blob);
+  }
+
+  zip.file(
+    'README_SphereMode.txt',
+    generateSphereExportReadme(settings.filenamePrefix, seamReport, patchReport, settings)
+  );
+  zip.file('Source_Face_Mapping.json', formatSphereMappingJson(sourceFilenames, settings));
+  zip.file(
+    'SphereMode_Seam_Report.json',
+    formatSphereSeamReportJson(seamReport, patchReport, sourceFilenames, settings)
+  );
+
+  const zipBlob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const cleanPrefix = settings.filenamePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'SphereMode';
+  triggerBlobDownload(zipBlob, `${cleanPrefix}_SphereMode_Roblox.zip`);
 }
 
 export async function renderCrossPreviewBlob(

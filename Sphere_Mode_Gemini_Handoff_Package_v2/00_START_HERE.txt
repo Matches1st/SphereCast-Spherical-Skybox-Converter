@@ -1,0 +1,79 @@
+SPHERECAST — SPHERE MODE GEMINI HANDOFF (UPDATED PACKAGE)
+==========================================================
+
+This package is a complete handoff for adding the already-approved Sphere Mode method to the existing SphereCast repository. It also specifies the expanded 3D inspection and editing workbench requested by the user.
+
+RECOMMENDED ORDER
+-----------------
+1. Open the existing SphereCast repository in Google AI Studio Build mode:
+   https://github.com/Matches1st/SphereCast-Spherical-Skybox-Converter
+2. Attach the technical specification PDF and the reference assets listed below.
+3. Paste the full contents of 02_Gemini_Prompt/Sphere_Mode_Gemini_Implementation_Prompt.txt.
+4. Ask Gemini to read the PDF and inspect the HTML, source ZIP, and golden-output ZIP before modifying code.
+5. Ask Gemini to implement incrementally, preserve Classic mode, run tests/lint/build, and verify GitHub Actions.
+
+CORE FILES TO ATTACH
+--------------------
+- 01_Technical_Documents/Sphere_Mode_Implementation_Specification.pdf
+  The technical contract (17 pages, includes diagrams and implementation details).
+- 02_Gemini_Prompt/Sphere_Mode_Gemini_Implementation_Prompt.txt
+  The complete copy/paste build request.
+- 03_Golden_Reference_Output/Sphere_Mode_Skybox_Test.zip
+  The exact output that the user tested and approved as "perfect". This is the golden Sphere Mode output.
+- 04_Original_Source/Sky Box Test With Chat GPT.zip
+  The six original, unaltered source textures. This is NOT the output pack.
+- 05_Original_Sphere_Geometry/sphere(4).html
+  The original interactive geometry/controls implementation. Inspect its embedded sphere config.
+- 05_Original_Sphere_Geometry/sphere-all-views.zip
+  The no-box outside/inside geometry reference exports.
+
+ALSO INCLUDED FOR EASY INSPECTION
+---------------------------------
+- The six original source images are extracted into 04_Original_Source/Extracted_Source_Faces/.
+- The golden-output ZIP is extracted into 03_Golden_Reference_Output/Extracted_Golden_Output/.
+- The original no-box view export ZIP is extracted into 05_Original_Sphere_Geometry/Extracted_No_Box_Views/.
+- Standalone panorama and cross PNG/SVG exports from the user's "all files but without box" email are included in 05_Original_Sphere_Geometry/Standalone_No_Box_Exports/.
+- Diagrams and previews used by the technical document are in 06_Visual_References/.
+
+DO NOT CONFUSE THESE TWO ZIP FILES
+----------------------------------
+1. Sky Box Test With Chat GPT.zip = ORIGINAL INPUT SOURCE faces.
+2. Sphere_Mode_Skybox_Test.zip = GOLDEN SPHERE MODE OUTPUT faces + master + reports.
+
+EXPECTED SPHERE MODE GEOMETRY
+-----------------------------
+- Polar cap latitude boundary: alpha = acos(0.75) = 41.40962210927086 degrees.
+- The top and bottom polar caps reach 75% of the projected sphere radius.
+- The four belt patches are separated at longitudes 45, 135, 225 and 315 degrees.
+- Belt face order/mapping: FRONT -> SOUTH (+Z, center 0 degrees); LEFT -> EAST (+X, 90 degrees); BACK -> NORTH (-Z, 180 degrees); RIGHT -> WEST (-X, 270 degrees); UP -> TOP (+Y); DOWN -> BOTTOM (-Y).
+- Exports must use six center-origin 90-degree perspective captures. The original HTML's 104-degree inside camera is an inspection view only.
+- The user requires unchanged artwork/color treatment: no exposure, brightness, contrast, hue, saturation, gamma, tone mapping, or grading. Resampling is allowed only as required by the geometric mapping.
+
+NEW 3D WORKBENCH REQUIREMENTS
+-----------------------------
+- Outside view: rotatable textured sphere with the real mapped source artwork, orbit/auto-orbit, zoom, reset, six direction presets, optional orthographic/perspective inspection, HUD, and controls adapted from sphere(4).html.
+- Display-only toggles for spherical patch outlines, outline thickness, face stickers, optional inscribed cube/walls. These overlays must never enter exported pixels.
+- Inside view at the sphere center with the 104-degree interactive FOV available as a reference; this is separate from the 90-degree export cameras.
+- Separate rotatable output-cube view using the actual six converted PNGs, with optional cube-edge outlines.
+- Before/after comparison with synchronized camera orientation and optional split/swipe mode.
+- 2D spherical master panorama, patch-boundary overlay toggle, cubemap cross, individual face inspector/previews.
+- Sphere Mapping Edit Mode: yaw/pitch/roll in degrees, sliders and numeric values, reset, fine steps, optional snapping. This rotates the uploaded environment/patch mapping, NOT the camera. All views and exports must use the same mapping transform. Changed mappings invalidate old exports until reprojected.
+- Optional future explainer animation: source faces -> mapped sphere -> six 90-degree center captures -> output cube. This is a later enhancement, not a blocker.
+
+PROJECT / DEPLOYMENT CONSTRAINTS
+-------------------------------
+- Add Sphere Mode as a separate conversion mode. Keep existing Classic mode and conversion pipeline unchanged.
+- Preserve the existing Next.js/TypeScript/Web Worker architecture and Bun CI.
+- Keep Next.js static export output in `out/` and Cloudflare Pages compatibility.
+- The final Roblox deliverable remains six ordinary PNGs; no runtime script, mesh, or Roblox plugin is required.
+- Validate previews against exports, use golden reference files for regression tests, and do not claim Roblox rendering parity until tested in Roblox Studio.
+
+PACKAGE CONTENTS
+----------------
+01_Technical_Documents/       PDF and editable DOCX
+02_Gemini_Prompt/             TXT and Markdown prompt
+03_Golden_Reference_Output/   Golden output ZIP and extracted files
+04_Original_Source/           Original input ZIP and extracted six faces
+05_Original_Sphere_Geometry/  HTML, no-box ZIP, extracted and standalone exports
+06_Visual_References/         Technical diagrams and golden preview images
+00_START_HERE.txt              This file

@@ -4,7 +4,15 @@ import {
   convertCubemapPipeline,
   equirectangularToCubemap,
 } from './projection';
-import { ConversionSettings, CubemapFaces, FACE_ORDER, RgbaImage } from './types';
+import { convertSphereModePipeline } from './sphereMode';
+import {
+  ConversionSettings,
+  CubemapFaces,
+  FACE_ORDER,
+  RgbaImage,
+  SphereModeSettings,
+  SpherePatchBoundaryReport,
+} from './types';
 
 export interface WorkerRunCubemapRequest {
   type: 'convert_cubemap';
@@ -20,7 +28,17 @@ export interface WorkerRunEquirectRequest {
   settings: ConversionSettings;
 }
 
-export type WorkerRequest = WorkerRunCubemapRequest | WorkerRunEquirectRequest;
+export interface WorkerRunSphereRequest {
+  type: 'convert_sphere';
+  jobId: number;
+  sourceFaces: CubemapFaces;
+  settings: SphereModeSettings;
+}
+
+export type WorkerRequest =
+  | WorkerRunCubemapRequest
+  | WorkerRunEquirectRequest
+  | WorkerRunSphereRequest;
 
 export type WorkerResponse =
   | { type: 'progress'; jobId: number; stage: 'master' | 'faces' | 'seams'; progress: number }
@@ -30,6 +48,7 @@ export type WorkerResponse =
       master: RgbaImage;
       outputFaces: CubemapFaces;
       seamReport: ReturnType<typeof analyzeCubemapSeams>;
+      patchBoundaryReport?: SpherePatchBoundaryReport;
     }
   | { type: 'error'; jobId: number; error: string };
 
@@ -64,6 +83,30 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       const transferables = collectTransferables(master, outputFaces, seamReport);
       self.postMessage(
         { type: 'complete', jobId, master, outputFaces, seamReport } satisfies WorkerResponse,
+        transferables as unknown as StructuredSerializeOptions
+      );
+    } else if (msg.type === 'convert_sphere') {
+      const { sourceFaces, settings, jobId } = msg;
+      const { master, outputFaces, seamReport, patchBoundaryReport } = convertSphereModePipeline(
+        sourceFaces,
+        settings,
+        {
+          onStage: (stage, progress) => {
+            self.postMessage({ type: 'progress', jobId, stage, progress } satisfies WorkerResponse);
+          },
+        }
+      );
+
+      const transferables = collectTransferables(master, outputFaces, seamReport);
+      self.postMessage(
+        {
+          type: 'complete',
+          jobId,
+          master,
+          outputFaces,
+          seamReport,
+          patchBoundaryReport,
+        } satisfies WorkerResponse,
         transferables as unknown as StructuredSerializeOptions
       );
     } else if (msg.type === 'convert_equirect') {
@@ -105,3 +148,4 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     } satisfies WorkerResponse);
   }
 };
+

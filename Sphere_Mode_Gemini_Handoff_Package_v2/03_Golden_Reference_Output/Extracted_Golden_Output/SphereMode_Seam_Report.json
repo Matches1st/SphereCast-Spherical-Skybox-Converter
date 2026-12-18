@@ -1,0 +1,262 @@
+{
+  "mode": "Sphere Mode",
+  "source": "Sky Box Test With Chat GPT.zip",
+  "source_faces": {
+    "FRONT": "Images_FRONT (1).png",
+    "BACK": "Images_BACK.webp",
+    "LEFT": "Images_LEFT3.webp",
+    "RIGHT": "Images_RIGHT.webp",
+    "UP": "Images_UP.webp",
+    "DOWN": "Images_DOWN.webp"
+  },
+  "sphere_geometry": {
+    "latitude_boundaries_degrees": [
+      -41.40962210927086,
+      41.40962210927086
+    ],
+    "polar_cap_projected_radius_fraction": 0.75,
+    "longitude_boundaries_degrees": [
+      45,
+      135,
+      225,
+      315
+    ],
+    "side_patch_centers": {
+      "FRONT_SOUTH": 0,
+      "LEFT_EAST": 90,
+      "BACK_NORTH": 180,
+      "RIGHT_WEST": 270
+    }
+  },
+  "capture": {
+    "size_px": 1024,
+    "field_of_view_degrees": 90,
+    "camera_position": "exact sphere center",
+    "capture_faces": [
+      "FRONT",
+      "BACK",
+      "LEFT",
+      "RIGHT",
+      "UP",
+      "DOWN"
+    ],
+    "projection": "perspective rectilinear 90-degree cubemap"
+  },
+  "color_processing": {
+    "brightness_adjustment": 0,
+    "contrast_adjustment": 0,
+    "saturation_adjustment": 0,
+    "hue_adjustment": 0,
+    "gamma_adjustment": 0,
+    "tone_mapping": "none",
+    "resampling": "bilinear interpolation only; no intentional color grading"
+  },
+  "seam_validation": {
+    "edge_pairs_checked": 12,
+    "max_rgb_channel_difference": 0,
+    "mean_rgb_channel_difference": 0.0,
+    "mismatched_edge_pixels": 0,
+    "joins": [
+      {
+        "edge_a": "FRONT.top",
+        "edge_b": "UP.right",
+        "reversed": true,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "FRONT.bottom",
+        "edge_b": "DOWN.right",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "FRONT.left",
+        "edge_b": "RIGHT.right",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "FRONT.right",
+        "edge_b": "LEFT.left",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "BACK.top",
+        "edge_b": "UP.left",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "BACK.bottom",
+        "edge_b": "DOWN.left",
+        "reversed": true,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "BACK.left",
+        "edge_b": "LEFT.right",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "BACK.right",
+        "edge_b": "RIGHT.left",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "LEFT.top",
+        "edge_b": "UP.top",
+        "reversed": true,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "LEFT.bottom",
+        "edge_b": "DOWN.bottom",
+        "reversed": true,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "RIGHT.top",
+        "edge_b": "UP.bottom",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      },
+      {
+        "edge_a": "RIGHT.bottom",
+        "edge_b": "DOWN.top",
+        "reversed": false,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "mismatched_pixels": 0
+      }
+    ]
+  },
+  "sphere_patch_boundary_validation": {
+    "boundary_pairs_checked": 12,
+    "max_rgb_channel_difference": 10,
+    "mean_rgb_channel_difference": 0.9345431857638888,
+    "note": "These small differences are already present along the original source PNG/WebP face edges. No extra blending was applied, to preserve the original artwork.",
+    "joins": [
+      {
+        "patch_a": "FRONT.top",
+        "patch_b": "UP.right",
+        "reversed": true,
+        "max_rgb_channel_difference": 6,
+        "mean_rgb_channel_difference": 4.029947916666667,
+        "pixels_with_any_channel_difference": 1024
+      },
+      {
+        "patch_a": "BACK.top",
+        "patch_b": "UP.left",
+        "reversed": false,
+        "max_rgb_channel_difference": 4,
+        "mean_rgb_channel_difference": 0.03515625,
+        "pixels_with_any_channel_difference": 50
+      },
+      {
+        "patch_a": "LEFT.top",
+        "patch_b": "UP.top",
+        "reversed": true,
+        "max_rgb_channel_difference": 2,
+        "mean_rgb_channel_difference": 0.05859375,
+        "pixels_with_any_channel_difference": 80
+      },
+      {
+        "patch_a": "RIGHT.top",
+        "patch_b": "UP.bottom",
+        "reversed": false,
+        "max_rgb_channel_difference": 2,
+        "mean_rgb_channel_difference": 0.037760416666666664,
+        "pixels_with_any_channel_difference": 56
+      },
+      {
+        "patch_a": "FRONT.bottom",
+        "patch_b": "DOWN.right",
+        "reversed": false,
+        "max_rgb_channel_difference": 1,
+        "mean_rgb_channel_difference": 1.0,
+        "pixels_with_any_channel_difference": 1024
+      },
+      {
+        "patch_a": "BACK.bottom",
+        "patch_b": "DOWN.left",
+        "reversed": true,
+        "max_rgb_channel_difference": 1,
+        "mean_rgb_channel_difference": 0.005208333333333333,
+        "pixels_with_any_channel_difference": 16
+      },
+      {
+        "patch_a": "LEFT.bottom",
+        "patch_b": "DOWN.bottom",
+        "reversed": true,
+        "max_rgb_channel_difference": 0,
+        "mean_rgb_channel_difference": 0.0,
+        "pixels_with_any_channel_difference": 0
+      },
+      {
+        "patch_a": "RIGHT.bottom",
+        "patch_b": "DOWN.top",
+        "reversed": false,
+        "max_rgb_channel_difference": 1,
+        "mean_rgb_channel_difference": 0.005208333333333333,
+        "pixels_with_any_channel_difference": 16
+      },
+      {
+        "patch_a": "FRONT.left",
+        "patch_b": "RIGHT.right",
+        "reversed": false,
+        "max_rgb_channel_difference": 10,
+        "mean_rgb_channel_difference": 2.4381510416666665,
+        "pixels_with_any_channel_difference": 1021
+      },
+      {
+        "patch_a": "FRONT.right",
+        "patch_b": "LEFT.left",
+        "reversed": false,
+        "max_rgb_channel_difference": 10,
+        "mean_rgb_channel_difference": 2.5065104166666665,
+        "pixels_with_any_channel_difference": 1020
+      },
+      {
+        "patch_a": "BACK.left",
+        "patch_b": "LEFT.right",
+        "reversed": false,
+        "max_rgb_channel_difference": 6,
+        "mean_rgb_channel_difference": 0.5361328125,
+        "pixels_with_any_channel_difference": 473
+      },
+      {
+        "patch_a": "BACK.right",
+        "patch_b": "RIGHT.left",
+        "reversed": false,
+        "max_rgb_channel_difference": 4,
+        "mean_rgb_channel_difference": 0.5618489583333334,
+        "pixels_with_any_channel_difference": 496
+      }
+    ]
+  }
+}

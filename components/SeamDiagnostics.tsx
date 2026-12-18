@@ -2,9 +2,16 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Eye, Info } from 'lucide-react';
-import { formatSeamReportJson } from '@/lib/skybox/io';
+import { formatSeamReportJson, formatSphereSeamReportJson } from '@/lib/skybox/io';
 import { triggerTextDownload } from '@/lib/skybox/browserExport';
-import { EdgeJoinReport, FaceName, SeamReport } from '@/lib/skybox/types';
+import {
+  ConversionMode,
+  EdgeJoinReport,
+  FaceName,
+  SeamReport,
+  SphereModeSettings,
+  SpherePatchBoundaryReport,
+} from '@/lib/skybox/types';
 
 interface SeamDiagnosticsProps {
   seamReport: SeamReport | null;
@@ -12,6 +19,10 @@ interface SeamDiagnosticsProps {
   selectedJoinId: string | null;
   onSelectJoin: (joinId: string | null) => void;
   onJumpToEdge: (yawDeg: number, pitchDeg: number) => void;
+  conversionMode?: ConversionMode;
+  patchBoundaryReport?: SpherePatchBoundaryReport | null;
+  sphereSettings?: SphereModeSettings;
+  sourceFilenames?: Partial<Record<FaceName, string>>;
 }
 
 const FACE_DIRS: Record<FaceName, [number, number, number]> = {
@@ -44,6 +55,10 @@ export default function SeamDiagnostics({
   selectedJoinId,
   onSelectJoin,
   onJumpToEdge,
+  conversionMode = 'classic',
+  patchBoundaryReport = null,
+  sphereSettings,
+  sourceFilenames = {},
 }: SeamDiagnosticsProps) {
   const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [amplification, setAmplification] = useState(8);
@@ -126,13 +141,22 @@ export default function SeamDiagnostics({
 
   const handleDownloadReport = () => {
     const clean = filenamePrefix.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'Skybox';
+    if (conversionMode === 'sphere' && patchBoundaryReport && sphereSettings) {
+      triggerTextDownload(
+        formatSphereSeamReportJson(seamReport, patchBoundaryReport, sourceFilenames, sphereSettings),
+        `${clean}_SphereMode_Seam_Report.json`,
+        'application/json'
+      );
+      return;
+    }
     triggerTextDownload(formatSeamReportJson(seamReport), `${clean}_SEAM_CHECK.txt`, 'application/json');
   };
 
   const overallPass = seamReport.maxChannelDifference <= 2;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       {/* Header + Summary Metrics */}
       <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
         <div>
@@ -312,5 +336,67 @@ export default function SeamDiagnostics({
         </div>
       </div>
     </section>
+
+      {conversionMode === 'sphere' && patchBoundaryReport && (
+        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
+            <div>
+              <h3 className="font-display text-base font-semibold text-slate-900">
+                Source Spherical Patch Boundaries (12 Unblended Joins)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Measured along the 12 touching borders of the original source patches before projection. Sphere Mode intentionally avoids auto-blending these edges to keep original artwork untouched.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/40">
+            <div className="px-5 py-3">
+              <div className="text-xs text-slate-500">Patch Borders Checked</div>
+              <div className="text-base font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
+                {patchBoundaryReport.boundaryPairsChecked} / 12
+              </div>
+            </div>
+            <div className="px-5 py-3">
+              <div className="text-xs text-slate-500">Max Source RGB Δ</div>
+              <div className="text-base font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
+                {patchBoundaryReport.maxChannelDifference}
+              </div>
+            </div>
+            <div className="px-5 py-3">
+              <div className="text-xs text-slate-500">Mean Source RGB Δ</div>
+              <div className="text-base font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
+                {patchBoundaryReport.meanChannelDifference.toFixed(4)}
+              </div>
+            </div>
+            <div className="px-5 py-3">
+              <div className="text-xs text-slate-500">Source Edge Pixels with Δ</div>
+              <div className="text-base font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
+                {patchBoundaryReport.totalPixelsWithDiff.toLocaleString()}
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 bg-white">
+            {patchBoundaryReport.joins.map((p) => (
+              <div
+                key={p.id}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/60 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono font-medium text-slate-800 truncate">{p.id}</div>
+                  <div className="text-[11px] text-slate-500">
+                    Mean Δ {p.meanChannelDiff.toFixed(3)} · {p.pixelsWithDiff} px
+                  </div>
+                </div>
+                <span className="font-mono font-semibold tabular-nums text-slate-700 shrink-0">
+                  Max {p.maxChannelDiff}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }

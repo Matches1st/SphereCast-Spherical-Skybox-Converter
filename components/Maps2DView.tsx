@@ -17,6 +17,14 @@ import {
   rayToEquirectAngles,
 } from '@/lib/skybox/projection';
 import {
+  SPHERE_BELT_SECTOR_BOUNDARIES_DEG,
+  SPHERE_CAP_LAT_RAD,
+  mappingRotationToQuaternion,
+  prepareSphereSourceFaces,
+  renderSphereModeEquirectangular,
+  rotateVectorByQuaternion,
+} from '@/lib/skybox/sphereMode';
+import {
   CrossPresetOrder,
   formatOutputFilename,
   getCrossSlots,
@@ -28,11 +36,15 @@ import {
   triggerBlobDownload,
 } from '@/lib/skybox/browserExport';
 import {
+  AlphaMode,
   ConventionId,
+  ConversionMode,
   CrossLayoutId,
   CubemapFaces,
   FACE_ORDER,
   FaceName,
+  FaceTransform,
+  MappingRotation,
   ROBLOX_PROPERTY_MAP,
   RgbaImage,
   SeamReport,
@@ -45,6 +57,14 @@ interface Maps2DViewProps {
   filenamePrefix: string;
   seamReport: SeamReport | null;
   onJumpToDirection: (yawDeg: number, pitchDeg: number) => void;
+  conversionMode?: ConversionMode;
+  mappingRotation?: MappingRotation;
+  sourceFaces?: CubemapFaces | null;
+  sourceTransforms?: Record<FaceName, FaceTransform>;
+  alphaMode?: AlphaMode;
+  flattenColor?: string;
+  isStale?: boolean;
+  onApplyReproject?: () => void;
 }
 
 const FACE_BOUNDARY_COLORS: Record<FaceName, string> = {
@@ -72,6 +92,14 @@ export default function Maps2DView({
   filenamePrefix,
   seamReport,
   onJumpToDirection,
+  conversionMode = 'classic',
+  mappingRotation,
+  sourceFaces = null,
+  sourceTransforms,
+  alphaMode = 'preserve',
+  flattenColor = '#0B0E14',
+  isStale = false,
+  onApplyReproject,
 }: Maps2DViewProps) {
   const panoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const crossCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -80,15 +108,44 @@ export default function Maps2DView({
   const [showGrid, setShowGrid] = useState(true);
   const [showGuides, setShowGuides] = useState(true);
   const [showCaptureRegions, setShowCaptureRegions] = useState(true);
+  const [showPatchBoundaries, setShowPatchBoundaries] = useState(true);
   const [crossPreset, setCrossPreset] = useState<CrossPresetOrder>('roblox_v7');
   const [crossLayout, setCrossLayout] = useState<CrossLayoutId>('4x3_horizontal');
   const [selectedFace, setSelectedFace] = useState<FaceName>('FRONT');
   const [inspectorZoom, setInspectorZoom] = useState<1 | 2 | 4>(1);
 
+  const livePanoImage = useMemo(() => {
+    if (
+      conversionMode !== 'sphere' ||
+      !isStale ||
+      !sourceFaces ||
+      !mappingRotation ||
+      !sourceTransforms
+    ) {
+      return master;
+    }
+    const prepared = prepareSphereSourceFaces(sourceFaces, sourceTransforms);
+    return renderSphereModeEquirectangular(prepared, 512, 256, {
+      alphaMode,
+      flattenColor,
+      mappingRotation,
+    });
+  }, [
+    conversionMode,
+    isStale,
+    sourceFaces,
+    mappingRotation,
+    sourceTransforms,
+    alphaMode,
+    flattenColor,
+    master,
+  ]);
+
   // Draw 2:1 Equirectangular Panorama Map with overlays
   useEffect(() => {
     const canvas = panoCanvasRef.current;
-    if (!canvas || !master) return;
+    const activePano = livePanoImage ?? master;
+    if (!canvas || !activePano) return;
 
     const displayW = 1024;
     const displayH = 512;
@@ -98,12 +155,16 @@ export default function Maps2DView({
     if (!ctx) return;
 
     const off = document.createElement('canvas');
-    off.width = master.width;
-    off.height = master.height;
+    off.width = activePano.width;
+    off.height = activePano.height;
     const oCtx = off.getContext('2d');
     if (oCtx) {
       oCtx.putImageData(
-        new ImageData(new Uint8ClampedArray(master.data), master.width, master.height),
+        new ImageData(
+          new Uint8ClampedArray(activePano.data),
+          activePano.width,
+          activePano.height
+        ),
         0,
         0
       );
@@ -212,7 +273,74 @@ export default function Maps2DView({
         ctx.textAlign = 'left';
       }
     }
-  }, [master, showGrid, showGuides, showCaptureRegions, targetConvention]);
+
+    if (conversionMode === 'sphere' && showPatchBoundaries) {
+      const qFwd = mappingRotation
+        ? mappingRotationToQuaternion(mappingRotation)
+        : ([0, 0, 0, 1] as [number, number, number, number]);
+
+      const drawRotatedCurve = (points: Array<[number, number, number]>) => {
+        ctx.beginPath();
+        let prevPx = 0;
+        let started = false;
+        for (const pt of points) {
+          const r = rotateVectorByQuaternion(pt, qFwd);
+          const { lambda, phi } = rayToEquirectAngles(r[0], r[1], r[2]);
+          const { px, py } = equirectAnglesToPixel(lambda, phi, displayW, displayH);
+          if (!started || Math.abs(px - prevPx) > displayW * 0.45) {
+            ctx.moveTo(px, py);
+            started = true;
+          } else {
+            ctx.lineTo(px, py);
+          }
+          prevPx = px;
+        }
+        ctx.stroke();
+      };
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([5, 4]);
+
+      // +/- 41.4096° Polar Cap Circles
+      const cosCap = Math.cos(SPHERE_CAP_LAT_RAD);
+      const sinCap = Math.sin(SPHERE_CAP_LAT_RAD);
+      for (const sign of [1, -1]) {
+        const ring: Array<[number, number, number]> = [];
+        for (let i = 0; i <= 144; i++) {
+          const lon = -Math.PI + (i / 144) * Math.PI * 2;
+          ring.push([cosCap * Math.sin(lon), sign * sinCap, cosCap * Math.cos(lon)]);
+        }
+        drawRotatedCurve(ring);
+      }
+
+      // 45°, 135°, 225°, 315° Sector Meridians
+      for (const deg of SPHERE_BELT_SECTOR_BOUNDARIES_DEG) {
+        const lon = (deg * Math.PI) / 180;
+        const sinLon = Math.sin(lon);
+        const cosLon = Math.cos(lon);
+        const arc: Array<[number, number, number]> = [];
+        for (let i = 0; i <= 48; i++) {
+          const lat = -SPHERE_CAP_LAT_RAD + (i / 48) * (2 * SPHERE_CAP_LAT_RAD);
+          const c = Math.cos(lat);
+          arc.push([c * sinLon, Math.sin(lat), c * cosLon]);
+        }
+        drawRotatedCurve(arc);
+      }
+      ctx.restore();
+    }
+  }, [
+    livePanoImage,
+    master,
+    showGrid,
+    showGuides,
+    showCaptureRegions,
+    showPatchBoundaries,
+    conversionMode,
+    mappingRotation,
+    targetConvention,
+  ]);
 
   // Draw 2D Cubemap Cross Atlas
   const crossSpec = useMemo(
@@ -403,16 +531,48 @@ export default function Maps2DView({
               <Layers className="w-3.5 h-3.5" />
               90° Cube Captures
             </button>
+            {conversionMode === 'sphere' && (
+              <button
+                type="button"
+                onClick={() => setShowPatchBoundaries((v) => !v)}
+                aria-pressed={showPatchBoundaries}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  showPatchBoundaries
+                    ? 'bg-indigo-50 text-[#4F6EF7] border-indigo-200'
+                    : 'text-slate-600 bg-white border-slate-200 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                Sphere Patch Boundaries
+              </button>
+            )}
             <button
               type="button"
+              disabled={isStale}
               onClick={handleDownloadPanorama}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Download Panorama PNG
             </button>
           </div>
         </div>
+        {isStale && conversionMode === 'sphere' && (
+          <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              2D panorama shows live Mapping Rotation preview. Click Apply &amp; Reproject to update the full-resolution master, cross atlas, and downloads.
+            </span>
+            {onApplyReproject && (
+              <button
+                type="button"
+                onClick={onApplyReproject}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-semibold hover:bg-amber-600"
+              >
+                Apply &amp; Reproject
+              </button>
+            )}
+          </div>
+        )}
         <div className="p-4 bg-[#F1F5FB]">
           <canvas
             ref={panoCanvasRef}
@@ -455,8 +615,9 @@ export default function Maps2DView({
               </select>
               <button
                 type="button"
+                disabled={isStale}
                 onClick={handleDownloadCross}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-slate-700 border border-slate-200 hover:text-slate-900 hover:border-slate-300 disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download Cross PNG
@@ -560,8 +721,9 @@ export default function Maps2DView({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
+                disabled={isStale}
                 onClick={() => handleDownloadSingleFace(selectedFace)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#4F6EF7] text-white hover:bg-[#3F5DE6] disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download {selectedFace} PNG
